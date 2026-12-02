@@ -3,8 +3,8 @@
 // the agent, model and effort, so there are no per-agent entries.
 
 use gpui::{
-    AnyElement, AppContext, Context, Entity, Focusable, IntoElement, Window, anchored, deferred,
-    div, point, prelude::*,
+    AnyElement, AppContext, Context, Entity, Focusable, IntoElement, SharedString, Window,
+    anchored, deferred, div, point, prelude::*,
 };
 use hyprspace_proto::state::ThreadKind;
 use hyprspace_proto::state::{DockTab, Scheme};
@@ -12,7 +12,7 @@ use hyprspace_proto::{Command, Opener};
 use hyprspace_theme::THEMES;
 
 use super::{Glyph, IN_TERMINALS, IN_THREADS, Item, Palette, PaletteEvent, TogglePalette};
-use crate::root::{Action, Root, Screen, View};
+use crate::root::{Action, MenuEntry, Root, Screen, View};
 use crate::settings::{TABS, Tab};
 use crate::zoom::px;
 
@@ -40,6 +40,7 @@ pub enum Cmd {
     Intro,
     ShuffleWallpaper,
     Frames,
+    Act(Action),
 }
 
 impl Root {
@@ -105,6 +106,7 @@ impl Root {
                 out.push(Item::new("Threads", title, glyph, Cmd::Thread(t.id)).sub(sub));
             }
         }
+        out.extend(self.thread_actions());
         let dark = crate::colors::dark(self.state.appearance.scheme, window.appearance());
         out.push(
             Item::new(
@@ -236,6 +238,59 @@ impl Root {
                 )
                 .sub("Dev builds only"),
             );
+        }
+        out
+    }
+
+    /// The thread on screen's own menu, the same choices as a right-click on its row. Those that
+    /// open beside the pointer, and Delete, which asks twice there, stay in the menu.
+    fn thread_actions(&self) -> Vec<Item> {
+        let Screen::Thread(id) = self.screen else {
+            return Vec::new();
+        };
+        let Some((_, t)) = self.state.thread(id) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        let mut add = |label: String, hint: Option<SharedString>, action: Action, mark| {
+            if matches!(
+                action,
+                Action::ProjectIcon(_) | Action::SnoozeCustom(_) | Action::RemoveThread(_)
+            ) {
+                return;
+            }
+            let glyph = crate::root::glyph(&action, &label).unwrap_or(mark);
+            let item = Item::new("This thread", label, Glyph::Icon(glyph), Cmd::Act(action));
+            out.push(match hint {
+                Some(h) => item.sub(h.to_string()),
+                None => item,
+            });
+        };
+        for entry in self.thread_menu(t) {
+            match entry {
+                MenuEntry::Item {
+                    label,
+                    hint,
+                    action,
+                } => add(label.to_string(), hint, action, "ellipsis"),
+                MenuEntry::Sub {
+                    label,
+                    icon,
+                    entries,
+                } => {
+                    for e in entries {
+                        if let MenuEntry::Item {
+                            label: inner,
+                            hint,
+                            action,
+                        } = e
+                        {
+                            add(format!("{label} › {inner}"), hint, action, icon);
+                        }
+                    }
+                }
+                MenuEntry::Divider => {}
+            }
         }
         out
     }
@@ -391,7 +446,7 @@ impl Root {
             Cmd::ZoomReset => self.zoom_reset(&crate::workbench::ZoomReset, window, cx),
             Cmd::GitPanel => {
                 self.state.dock.open = true;
-                self.state.dock.tab = DockTab::Git;
+                self.state.dock.show(DockTab::Git);
                 self.save();
             }
             Cmd::Scheme(scheme) => {
@@ -418,6 +473,7 @@ impl Root {
             Cmd::Intro => self.show_intro(window, cx),
             Cmd::Frames => self.toggle_frame_meter(cx),
             Cmd::ShuffleWallpaper => self.shuffle_background(cx),
+            Cmd::Act(action) => self.act(action, window, cx),
         }
         cx.notify();
     }

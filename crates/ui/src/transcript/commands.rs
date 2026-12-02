@@ -178,6 +178,16 @@ pub(crate) fn items() -> Vec<Suggestion> {
 }
 
 impl TranscriptView {
+    pub(crate) fn ask_aside(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
+        self.input.update(cx, |i, cx| {
+            if !i.text().starts_with("/btw ") {
+                let typed = i.text().to_string();
+                i.set_text(format!("/btw {typed}"), cx);
+            }
+        });
+        window.focus(&gpui::Focusable::focus_handle(&self.input, cx), cx);
+    }
+
     /// Runs a command typed in the box, or sent from the phone (`phone`), where something that
     /// only shows on this screen says so instead.
     pub(super) fn run_slash(
@@ -320,7 +330,7 @@ impl TranscriptView {
 
     fn name_model(&mut self, name: &str, cx: &mut Context<Self>) {
         if name.is_empty() {
-            self.want_menu = Some(false);
+            self.want_menu = true;
             return;
         }
         let want = name.to_lowercase();
@@ -337,14 +347,14 @@ impl TranscriptView {
             Some(m) => self.choose(Choice::Model(m.agent, m.id.clone()), cx),
             None => {
                 self.model.note(format!("No model here is called {name}."));
-                self.want_menu = Some(false);
+                self.want_menu = true;
             }
         }
     }
 
     fn name_effort(&mut self, name: &str, cx: &mut Context<Self>) {
         if name.is_empty() {
-            self.want_menu = Some(true);
+            self.want_menu = true;
             return;
         }
         let efforts = self.model_spec().map(|s| s.efforts).unwrap_or_default();

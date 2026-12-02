@@ -14,15 +14,17 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use gpui::{
-    App, Bounds, ClipboardEntry, ClipboardItem, Context, CursorStyle, EventEmitter, FocusHandle,
-    Focusable, Image, IntoElement, KeyBinding, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, Pixels, Point, Render, ScrollHandle, SharedString, Window, WrappedLine, actions,
-    div, point, prelude::*,
+    AnyElement, App, Bounds, ClickEvent, ClipboardEntry, ClipboardItem, Context, CursorStyle,
+    EventEmitter, FocusHandle, Focusable, Image, IntoElement, KeyBinding, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Render, ScrollHandle,
+    SharedString, Window, WrappedLine, actions, div, point, prelude::*,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
 use element::TextElement;
 
+use crate::colors;
+use crate::widgets::{self, menu_line, menu_row};
 use crate::zoom::px;
 
 actions!(
@@ -52,6 +54,8 @@ actions!(
         Paste,
         Cut,
         Copy,
+        Undo,
+        Redo,
         Submit,
         Newline,
         Cancel,
@@ -93,13 +97,18 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("secondary-v", Paste, c),
         KeyBinding::new("secondary-c", Copy, c),
         KeyBinding::new("secondary-x", Cut, c),
+        KeyBinding::new("secondary-z", Undo, c),
+        KeyBinding::new("secondary-shift-z", Redo, c),
         KeyBinding::new("enter", Submit, c),
         KeyBinding::new("shift-enter", Newline, c),
         KeyBinding::new("escape", Cancel, c),
     ]);
     // Claude Code's own image paste on Windows; Option+V types a character on a Mac
     if !cfg!(target_os = "macos") {
-        cx.bind_keys([KeyBinding::new("alt-v", Paste, c)]);
+        cx.bind_keys([
+            KeyBinding::new("alt-v", Paste, c),
+            KeyBinding::new("ctrl-y", Redo, c),
+        ]);
     }
 }
 
@@ -121,6 +130,15 @@ pub enum InputEvent {
     PeekQuote(Option<(usize, Point<Pixels>)>),
     /// Up or Down brought back this history entry, or left the history for an empty box.
     Recalled(Option<usize>),
+}
+
+const UNDO_LIMIT: usize = 200;
+
+/// A run of keystrokes that undoes as one step.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Burst {
+    Type,
+    Erase,
 }
 
 pub struct TextInput {
@@ -152,6 +170,10 @@ pub struct TextInput {
     /// Words drawn as chips and edited whole: the skills and commands the agent takes, as they
     /// are typed.
     chips: Rc<HashSet<String>>,
+    undo: Vec<(String, Range<usize>)>,
+    redo: Vec<(String, Range<usize>)>,
+    burst: Option<Burst>,
+    menu: Option<Point<Pixels>>,
 }
 
 impl EventEmitter<InputEvent> for TextInput {}
@@ -186,6 +208,10 @@ impl TextInput {
             hover_quote: None,
             quotes: Vec::new(),
             chips: Rc::default(),
+            undo: Vec::new(),
+            redo: Vec::new(),
+            burst: None,
+            menu: None,
         }
     }
 
@@ -246,6 +272,9 @@ impl TextInput {
 
     pub fn set_text(&mut self, text: impl Into<String>, cx: &mut Context<Self>) {
         self.content = text.into();
+        self.undo.clear();
+        self.redo.clear();
+        self.burst = None;
         let end = self.content.len();
         self.selected = end..end;
         self.reversed = false;
@@ -291,12 +320,14 @@ impl TextInput {
     }
 
     fn move_to(&mut self, offset: usize, cx: &mut Context<Self>) {
+        self.burst = None;
         self.selected = offset..offset;
         self.reversed = false;
         cx.notify();
     }
 
     fn select_to(&mut self, offset: usize, cx: &mut Context<Self>) {
+        self.burst = None;
         if self.reversed {
             self.selected.start = offset
         } else {
@@ -448,6 +479,10 @@ impl TextInput {
         } else {
             text.replace(['\r', '\n'], " ")
         };
+        if self.marked.is_none() {
+            let (burst, fresh) = burst(&self.content, &range, &text);
+            self.remember(burst, fresh);
+        }
         self.content.replace_range(range.clone(), &text);
         let at = range.start + text.len();
         self.selected = at..at;
@@ -460,6 +495,65 @@ impl TextInput {
             .collect();
         cx.emit(InputEvent::Changed);
         if !gone.is_empty() {
+            // the owner drops a gone marker's file, so no step may bring the marker back
+            self.undo.clear();
+            self.redo.clear();
+            cx.emit(InputEvent::Unmarked(gone));
+        }
+        cx.notify();
+    }
+
+    /// Saves the text before an edit, unless the edit carries on the run of keystrokes before it.
+    /// A word typed after a space starts a new step, as editors do.
+    fn remember(&mut self, burst: Option<Burst>, fresh: bool) {
+        if fresh || burst.is_none() || burst != self.burst {
+            self.undo
+                .push((self.content.clone(), self.selected.clone()));
+            if self.undo.len() > UNDO_LIMIT {
+                self.undo.remove(0);
+            }
+        }
+        self.burst = burst;
+        self.redo.clear();
+    }
+
+    fn undo(&mut self, _: &Undo, _: &mut Window, cx: &mut Context<Self>) {
+        self.step(true, cx);
+    }
+
+    fn redo(&mut self, _: &Redo, _: &mut Window, cx: &mut Context<Self>) {
+        self.step(false, cx);
+    }
+
+    fn step(&mut self, back: bool, cx: &mut Context<Self>) {
+        let (from, to) = if back {
+            (&mut self.undo, &mut self.redo)
+        } else {
+            (&mut self.redo, &mut self.undo)
+        };
+        let Some((text, selected)) = from.pop() else {
+            return;
+        };
+        let before = crate::attach::markers(&self.content);
+        to.push((
+            std::mem::replace(&mut self.content, text),
+            self.selected.clone(),
+        ));
+        self.selected = selected;
+        self.reversed = false;
+        self.marked = None;
+        self.burst = None;
+        let left = crate::attach::markers(&self.content);
+        let gone: Vec<usize> = before
+            .into_iter()
+            .map(|(_, n)| n)
+            .filter(|n| !left.iter().any(|(_, m)| m == n))
+            .collect();
+        cx.emit(InputEvent::Changed);
+        if !gone.is_empty() {
+            // the owner drops a gone marker's file, so no step may bring the marker back
+            self.undo.clear();
+            self.redo.clear();
             cx.emit(InputEvent::Unmarked(gone));
         }
         cx.notify();
@@ -669,6 +763,10 @@ impl TextInput {
     }
 
     fn cancel(&mut self, _: &Cancel, _: &mut Window, cx: &mut Context<Self>) {
+        if self.menu.take().is_some() {
+            cx.notify();
+            return;
+        }
         cx.emit(InputEvent::Cancel);
     }
 
@@ -726,6 +824,72 @@ impl TextInput {
         }
     }
 
+    /// A right-click keeps a selection it lands in, or else moves the cursor there, then opens the
+    /// edit menu.
+    fn right_down(&mut self, e: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.focus, cx);
+        let at = self.mouse_offset(e.position);
+        if !(self.selected.start..=self.selected.end).contains(&at) {
+            self.move_to(at, cx);
+        }
+        self.menu = Some(e.position);
+        cx.stop_propagation();
+        cx.notify();
+    }
+
+    fn edit_menu(&self, at: Point<Pixels>, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        type Run = fn(&mut TextInput, &mut Window, &mut Context<TextInput>);
+        let picked = !self.selected.is_empty();
+        let rows: [(&str, char, bool, Run); 4] = [
+            ("Cut", 'X', picked, |t, w, cx| t.cut(&Cut, w, cx)),
+            ("Copy", 'C', picked, |t, w, cx| t.copy(&Copy, w, cx)),
+            ("Paste", 'V', true, |t, w, cx| t.paste(&Paste, w, cx)),
+            ("Select All", 'A', !self.content.is_empty(), |t, w, cx| {
+                t.select_all(&SelectAll, w, cx)
+            }),
+        ];
+        let rows = rows
+            .into_iter()
+            .enumerate()
+            .map(|(i, (label, key, on, run))| {
+                let keys = if cfg!(target_os = "macos") {
+                    format!("\u{2318}{key}")
+                } else {
+                    format!("Ctrl+{key}")
+                };
+                let keys = div()
+                    .flex_none()
+                    .text_size(px(12.))
+                    .text_color(colors::text3())
+                    .child(keys);
+                if !on {
+                    return menu_row(("edit-menu", i), label)
+                        .text_color(colors::text3())
+                        .child(keys);
+                }
+                menu_line(("edit-menu", i), label, false)
+                    .child(keys)
+                    .on_click(cx.listener(move |t, _: &ClickEvent, window, cx| {
+                        t.menu = None;
+                        run(t, window, cx);
+                        cx.notify();
+                    }))
+            });
+        let this = cx.entity().downgrade();
+        widgets::layer(
+            at,
+            widgets::Open::Down,
+            window,
+            move |_, cx| {
+                let _ = this.update(cx, |t, cx| {
+                    t.menu = None;
+                    cx.notify();
+                });
+            },
+            widgets::menu_box().min_w(px(200.)).children(rows),
+        )
+    }
+
     fn mouse_up(&mut self, _: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
         self.selecting = false;
         if self.grab.take().is_some() {
@@ -762,6 +926,21 @@ impl TextInput {
             self.peek(self.marker_under(e.position), cx);
             self.peek_quote(self.quote_under(e.position), cx);
         }
+    }
+}
+
+/// What kind of edit putting `text` over `range` is, and whether it starts a new undo step even
+/// in a run: a word typed after a space does.
+fn burst(content: &str, range: &Range<usize>, text: &str) -> (Option<Burst>, bool) {
+    let one = |s: &str| s.graphemes(true).count() == 1;
+    if range.is_empty() && one(text) {
+        let word = !text.starts_with(char::is_whitespace)
+            && content[..range.start].ends_with(char::is_whitespace);
+        (Some(Burst::Type), word)
+    } else if text.is_empty() && one(&content[range.clone()]) {
+        (Some(Burst::Erase), false)
+    } else {
+        (None, true)
     }
 }
 
@@ -956,10 +1135,13 @@ impl Render for TextInput {
             .on_action(cx.listener(Self::paste))
             .on_action(cx.listener(Self::copy))
             .on_action(cx.listener(Self::cut))
+            .on_action(cx.listener(Self::undo))
+            .on_action(cx.listener(Self::redo))
             .on_action(cx.listener(Self::submit))
             .on_action(cx.listener(Self::newline))
             .on_action(cx.listener(Self::cancel))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
+            .on_mouse_down(MouseButton::Right, cx.listener(Self::right_down))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::mouse_up))
             .on_mouse_move(cx.listener(Self::mouse_move))
@@ -969,6 +1151,7 @@ impl Render for TextInput {
                 }
             }))
             .child(body)
+            .children(self.menu.map(|at| self.edit_menu(at, window, cx)))
     }
 }
 
@@ -1005,6 +1188,17 @@ mod tests {
         assert_eq!(widen(t, 2..6), 2..13);
         assert_eq!(widen(t, 8..8), 13..13);
         assert_eq!(widen(t, 4..4), 4..4);
+    }
+
+    #[test]
+    fn undo_steps_go_a_word_at_a_time() {
+        assert_eq!(burst("fix", &(3..3), " "), (Some(Burst::Type), false));
+        assert_eq!(burst("fix ", &(4..4), "t"), (Some(Burst::Type), true));
+        assert_eq!(burst("fix t", &(5..5), "h"), (Some(Burst::Type), false));
+        assert_eq!(burst("fix", &(2..3), ""), (Some(Burst::Erase), false));
+        assert_eq!(burst("fix", &(3..3), "the bug"), (None, true));
+        assert_eq!(burst("fix", &(0..3), ""), (None, true));
+        assert_eq!(burst("fix", &(0..3), "a"), (None, true));
     }
 
     #[test]

@@ -1,12 +1,12 @@
 // The window's top row, drawn by us in place of the system's title bar the way zeron does it:
-// the sidebar toggle, the app's name and back and forward over the sidebar, the space's bar over
+// the sidebar toggle, the logo and back and forward over the sidebar, the space's bar over
 // the rest, and on Windows the caption buttons. macOS keeps its traffic lights, inset at the left end.
 // Windows drags and snaps the window through the row's hit-test areas; macOS gets the drag from
 // `start_window_move`.
 
 use gpui::{
-    AnyElement, ClickEvent, Context, FontWeight, IntoElement, MouseButton, Window,
-    WindowControlArea, div, prelude::*, svg,
+    AnyElement, ClickEvent, Context, IntoElement, MouseButton, Window, WindowControlArea, div,
+    prelude::*, svg,
 };
 
 use super::{Root, Screen};
@@ -18,9 +18,9 @@ use crate::{colors, widgets};
 
 pub const HEIGHT: f32 = 40.;
 
-/// What the row keeps over a shut sidebar: the toggle, the app's name, back and forward, and their
+/// What the row keeps over a shut sidebar: the toggle, the logo, back and forward, and their
 /// padding.
-const NAV: f32 = 8. + 28. + 100. + 2. * 22. + 3. * 2. + 8.;
+const NAV: f32 = 8. + 28. + 28. + 2. * 22. + 3. * 2. + 8.;
 
 /// Room the traffic lights take at the row's left end on macOS.
 const LIGHTS: f32 = if cfg!(target_os = "macos") { 78. } else { 0. };
@@ -35,11 +35,13 @@ impl Root {
             let width = self.state.sidebar_width.clamp(MIN_WIDTH, MAX_WIDTH);
             let body = div()
                 .flex_none()
-                .w(px(width))
+                .w_full()
+                .min_w(px(LIGHTS + NAV))
                 .h_full()
                 .flex()
                 .items_center()
                 .pl(px(LIGHTS + 8.))
+                .pr(px(8.))
                 .when(open, |d| {
                     d.border_r_1()
                         .border_color(colors::border0())
@@ -106,6 +108,7 @@ impl Root {
                         .flex()
                         .items_center()
                         .pl(px(LIGHTS + 8.))
+                        .pr(px(8.))
                         .border_r_1()
                         .border_color(colors::border0())
                         .bg(colors::surface1())
@@ -144,7 +147,7 @@ impl Root {
         div()
             .id("sidebar-nav")
             .flex()
-            .flex_none()
+            .flex_1()
             .items_center()
             .gap(px(2.))
             .when(toggle, |d| {
@@ -163,26 +166,19 @@ impl Root {
                     .flex()
                     .flex_none()
                     .items_center()
-                    .gap(px(6.))
-                    .h(px(26.))
-                    .px(px(6.))
+                    .justify_center()
+                    .size(px(widgets::LARGE))
                     .rounded(px(6.))
                     .cursor_pointer()
                     .hover(|s| s.bg(colors::ink(0.06)))
                     .tooltip(widgets::tip("New thread"))
-                    .child(crate::assets::logo(14.))
-                    .child(
-                        div()
-                            .text_size(px(13.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(colors::text1())
-                            .child("HyprSpace"),
-                    )
+                    .child(crate::assets::logo(16.))
                     .on_click(cx.listener(|r, _: &ClickEvent, window, cx| {
                         r.menu = None;
                         r.new_thread(r.current_space(), window, cx);
                     })),
             )
+            .child(div().flex_1())
             .child(arrow("nav-back", "arrow-left", true))
             .child(arrow("nav-forward", "arrow-right", false))
             .into_any_element()

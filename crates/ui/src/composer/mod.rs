@@ -18,9 +18,9 @@ mod worktree;
 use std::path::PathBuf;
 
 use gpui::{
-    App, ClickEvent, Context, Entity, EventEmitter, ExternalPaths, Focusable, FontWeight,
-    IntoElement, KeyBinding, PathPromptOptions, Pixels, Point, Render, Subscription, Task, Window,
-    actions, div, prelude::*, relative,
+    App, Context, Entity, EventEmitter, ExternalPaths, Focusable, FontWeight, IntoElement,
+    KeyBinding, PathPromptOptions, Pixels, Point, Render, Subscription, Task, Window, actions, div,
+    prelude::*, relative,
 };
 
 use hyprspace_proto::agents::{AgentInfo, AgentSession};
@@ -139,7 +139,6 @@ pub struct Composer {
     models: Option<ModelMenu>,
     /// Where the model chip sits, for the model menu to open from.
     anchor: Anchor,
-    effort_anchor: Anchor,
     resumable: Vec<AgentSession>,
     resume_all: bool,
     /// The (agent, folder) the resume list is for.
@@ -275,7 +274,6 @@ impl Composer {
             menu: None,
             models: None,
             anchor: Anchor::default(),
-            effort_anchor: Anchor::default(),
             resumable: Vec::new(),
             resume_all: false,
             asked: None,
@@ -886,23 +884,10 @@ impl Composer {
         .detach();
     }
 
-    fn open_permission(&mut self, e: &ClickEvent, cx: &mut Context<Self>) {
-        self.menu = Some(e.position());
-        cx.notify();
-    }
-
     fn open_models(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(spec) = self.model_spec() {
             self.menu = None;
             self.models = Some(ModelMenu::open(&spec, window, cx));
-            cx.notify();
-        }
-    }
-
-    fn open_effort(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(spec) = self.model_spec() {
-            self.menu = None;
-            self.models = Some(ModelMenu::open_effort(&spec, window, cx));
             cx.notify();
         }
     }
@@ -1012,14 +997,7 @@ impl Render for Composer {
             .models
             .as_ref()
             .zip(self.model_spec())
-            .and_then(|(m, spec)| {
-                let anchor = if m.is_effort() {
-                    &self.effort_anchor
-                } else {
-                    &self.anchor
-                };
-                model_menu::render(m, &spec, anchor, window, cx)
-            });
+            .and_then(|(m, spec)| model_menu::render(m, &spec, &self.anchor, window, cx));
         div()
             .id("composer")
             .key_context("Composer")
@@ -1122,6 +1100,7 @@ impl model_menu::Host for Composer {
             long: crate::models::takes_long(pick.agent, &pick.model)
                 .then(|| crate::models::is_long(&pick.model)),
             fast: crate::models::takes_fast(pick.agent, &pick.model).then_some(pick.fast),
+            permission: self.prefs.permission,
             agent: pick.agent,
             model: pick.model,
             effort: pick.effort,
@@ -1137,6 +1116,11 @@ impl model_menu::Host for Composer {
 
     fn model_menu(&mut self) -> &mut Option<ModelMenu> {
         &mut self.models
+    }
+
+    fn open_permission(&mut self, at: gpui::Point<gpui::Pixels>, cx: &mut Context<Self>) {
+        self.menu = Some(at);
+        cx.notify();
     }
 
     fn choose(&mut self, choice: Choice, cx: &mut Context<Self>) {

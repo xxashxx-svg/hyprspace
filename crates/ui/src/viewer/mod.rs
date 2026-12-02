@@ -10,6 +10,7 @@ mod edit;
 mod edits;
 pub(crate) mod lightbox;
 mod pan;
+mod preview;
 mod scope;
 pub(crate) mod video;
 
@@ -29,12 +30,15 @@ use crate::zoom::px;
 use diff::Diff;
 use edit::{Editor, EditorEvent};
 pub(crate) use edits::edits;
+use preview::Preview;
+pub(crate) use preview::is_markdown;
 
 pub enum ViewerEvent {
     /// A file's unsaved state flipped: the card's title shows it.
     Dirty,
     /// The editor is done with a close the user asked for.
     Close,
+    Open(Pane),
 }
 
 /// Files the viewer can't draw; they open in the system's app for them.
@@ -71,6 +75,9 @@ pub struct Viewer {
     _colors: Option<Task<()>>,
     /// The editor's events, passed on.
     _edit: Option<Subscription>,
+    /// A Markdown file shows rendered until the user asks for its source.
+    source: bool,
+    preview: Preview,
 }
 
 impl Focusable for Viewer {
@@ -96,7 +103,24 @@ impl Viewer {
             _work: None,
             _colors: None,
             _edit: None,
+            source: false,
+            preview: Preview::default(),
         }
+    }
+
+    /// A Markdown file is on screen, rendered or as source.
+    pub fn markdown(&self) -> bool {
+        matches!(&self.body, Body::Edit(..))
+            && matches!(&self.pane, Some(Pane::File { path, .. }) if is_markdown(path))
+    }
+
+    pub fn previewing(&self) -> bool {
+        self.markdown() && !self.source
+    }
+
+    pub fn toggle_source(&mut self, cx: &mut Context<Self>) {
+        self.source = !self.source;
+        cx.notify();
     }
 
     pub fn set_machine(&mut self, machine: Option<String>) {
@@ -122,10 +146,16 @@ impl Viewer {
 
     /// The card's close. A file with unsaved edits asks first, and says `Close` when it's done.
     pub fn may_close(&mut self, cx: &mut Context<Self>) -> bool {
-        match &self.body {
+        let ok = match &self.body {
             Body::Edit(e) => e.update(cx, |e, cx| e.may_close(cx)),
             _ => true,
+        };
+        // the editor asks inside itself, so a preview turns to source to show the question
+        if !ok && self.previewing() {
+            self.source = true;
+            cx.notify();
         }
+        ok
     }
 
     /// The card closed: what it showed goes, so the next look reads the file fresh and a closed
@@ -151,8 +181,10 @@ impl Viewer {
             (&self.pane, &pane, &self.body),
             (Some(Pane::File { path: a, .. }), Pane::File { path: b, .. }, Body::Edit(..)) if a == b
         );
+        let at_line = matches!(&pane, Pane::File { line: Some(_), .. });
         self.pane = Some(pane.clone());
         if same_file {
+            self.source |= at_line;
             // the text is here already, edits and all; only the line moves
             if let (Pane::File { line, col, .. }, Body::Edit(e)) = (&pane, &self.body) {
                 e.update(cx, |e, cx| e.target(*line, *col, cx));
@@ -162,6 +194,7 @@ impl Viewer {
         }
         self.body = Body::Loading;
         self._work = None;
+        self.source = at_line;
         self.scroll = UniformListScrollHandle::new();
         match pane {
             Pane::File { path, .. } if crate::attach::is_image(&path) => {
@@ -243,6 +276,7 @@ impl Viewer {
                     // the file read again while open: the editor decides what to do with it
                     (Ok(text), Body::Edit(e)) => {
                         e.update(cx, |e, cx| e.disk(text, cx));
+                        cx.notify();
                         return;
                     }
                     // gone or unreadable while open: what is on screen stays, to save again
@@ -323,6 +357,16 @@ impl Render for Viewer {
                 .text_color(colors::text3())
                 .child(msg.clone())
                 .into_any_element(),
+            Body::Edit(e) if self.markdown() && !self.source => {
+                let dir = match &self.pane {
+                    Some(Pane::File { path, .. }) if self.machine.is_none() => {
+                        path.parent().map(Path::to_path_buf)
+                    }
+                    _ => None,
+                };
+                let links = preview::links(cx.entity().downgrade(), dir);
+                self.preview.render(e.read(cx).text(), links)
+            }
             Body::Edit(e) => e.clone().into_any_element(),
             Body::Diff(d) => d.render(self.scroll.clone(), cx),
             Body::Image(path, size) => div()
@@ -348,7 +392,7 @@ impl Render for Viewer {
                 .into_any_element(),
         };
         // the editor holds the keyboard itself, with the same handle
-        let editing = matches!(self.body, Body::Edit(..));
+        let editing = matches!(self.body, Body::Edit(..)) && !self.previewing();
         let body = match self.scopes(cx) {
             Some(bar) => div()
                 .size_full()

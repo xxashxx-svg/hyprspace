@@ -17,7 +17,8 @@ open-in all ride `Command::Folder` / `Event::Folder`, each answer naming the pat
   minutes) only catch what a watcher misses, such as a worktree's branch, which lives in the main
   repo's `.git`.
 - **Opening things outside the app** (`engine/src/open.rs`): VS Code or Cursor with
-  `--goto file:line:col`, Explorer or Finder for folders. Only paths that exist reach a launcher.
+  `--goto file:line:col`, Explorer or Finder for folders, and with a file selected for a file's
+  right-click menu. Only paths that exist reach a launcher.
   `HYPRSPACE_OPEN_LOG` appends each launch's command line to a file instead of running it, so
   checking the app never opens anyone's editor.
 
@@ -50,7 +51,9 @@ Reads are capped at 2 MB; past that, or for media, the file goes to the user's e
 
 ## The editor
 
-A text file in the card is editable (`ui/src/viewer/edit/`). It's our own, small on purpose: Zed's
+A text file in the card is editable (`ui/src/viewer/edit/`). A Markdown file opens rendered, with
+Source in the card's header for the editor, except when it's opened at a line. Links in the
+rendered page open the files they name in the card; only http, https and mailto leave the app. It's our own, small on purpose: Zed's
 `editor` is GPL, and zeron's editor comes from `gpui-component`, which builds against a published
 GPUI snapshot rather than the Zed commit we pin.
 

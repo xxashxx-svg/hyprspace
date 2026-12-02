@@ -3,14 +3,16 @@
 
 use std::path::{Path, PathBuf};
 
-use gpui::{AppContext, Context, Entity, FocusHandle, Focusable, PathPromptOptions, Window};
+use gpui::{
+    AppContext, Context, Entity, FocusHandle, Focusable, PathPromptOptions, Pixels, Point, Window,
+};
 use hyprspace_proto::peer::PeerCommand;
 use hyprspace_proto::phone::Ask;
 use hyprspace_proto::{
     Agent, Command, FolderCommand, Prompt, SessionId, Space, Thread, ThreadKind,
 };
 
-use super::{Action, Rename, Root, Screen, Start, View};
+use super::{Action, MenuEntry, Rename, Root, Screen, Start, View};
 use crate::composer::Target;
 use crate::input::{InputEvent, TextInput};
 use crate::terminal::{TerminalEvent, TerminalView};
@@ -482,6 +484,7 @@ impl Root {
             self.unseen.remove(&thread);
         }
         let before = self.status.insert(thread, status);
+        self.sync_awake();
         self.alert(thread, before, status, cx);
         // a turn starting from rest is a message sent to it, which brings a shelved thread back
         if status == Status::Working && !matches!(before, Some(Status::Working | Status::Waiting)) {
@@ -682,9 +685,15 @@ impl Root {
             }
             TranscriptEvent::ShowMedia(path) => self.show_media(path.clone(), cx),
             TranscriptEvent::Open(pane) => self.work.show = Some(pane.clone()),
+            TranscriptEvent::FileMenu {
+                at,
+                path,
+                line,
+                col,
+            } => self.file_menu(*at, path.clone(), *line, *col, true, cx),
             TranscriptEvent::ViewChanges => {
                 self.state.dock.open = true;
-                self.state.dock.tab = hyprspace_proto::state::DockTab::Git;
+                self.state.dock.show(hyprspace_proto::state::DockTab::Git);
                 self.save();
             }
             TranscriptEvent::Commands(agent, names, info) => {
@@ -735,6 +744,51 @@ impl Root {
         cx: &mut Context<Self>,
     ) {
         self.work.pending = Some((path, line, col));
+        cx.notify();
+    }
+
+    /// The right-click menu for a file on this computer, or only its path for one on another.
+    pub(crate) fn file_menu(
+        &mut self,
+        at: Point<Pixels>,
+        path: PathBuf,
+        line: Option<u32>,
+        col: Option<u32>,
+        local: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let files = if cfg!(target_os = "macos") {
+            "Reveal in Finder"
+        } else {
+            "Reveal in File Explorer"
+        };
+        let mut items = Vec::new();
+        if local {
+            items.push(MenuEntry::item(
+                "Open in editor",
+                Action::EditFile(path.clone(), line, col),
+            ));
+            items.push(MenuEntry::item(files, Action::RevealFile(path.clone())));
+        }
+        let cwd = match self.screen {
+            Screen::Thread(id) => self.state.thread(id).map(|(_, t)| t.cwd().clone()),
+            _ => None,
+        };
+        if let Some(rel) = cwd.and_then(|c| path.strip_prefix(c).ok().map(PathBuf::from))
+            && !rel.as_os_str().is_empty()
+        {
+            items.push(MenuEntry::item(
+                "Copy relative path",
+                Action::CopyFilePath(rel),
+            ));
+        }
+        items.push(MenuEntry::item(
+            "Copy full path",
+            Action::CopyFilePath(path),
+        ));
+        self.menu = Some((at, items));
+        self.menu_sub = None;
+        self.delete_armed = false;
         cx.notify();
     }
 
@@ -1086,6 +1140,9 @@ impl Root {
             Action::SnoozeDone(id) => {
                 self.snooze(id, Some(hyprspace_proto::Snooze::Done), window, cx)
             }
+            Action::SnoozeForever(id) => {
+                self.snooze(id, Some(hyprspace_proto::Snooze::Forever), window, cx)
+            }
             Action::SnoozeCustom(id) => {
                 self.snooze_menu = Some((at, id));
                 self.open_custom_snooze(window, cx);
@@ -1112,6 +1169,14 @@ impl Root {
                     let text = cwd.display().to_string();
                     crate::clipboard::write(cx, gpui::ClipboardItem::new_string(text));
                 }
+            }
+            Action::EditFile(path, line, col) => {
+                self.client.send(Command::OpenFile { path, line, col })
+            }
+            Action::RevealFile(path) => self.client.send(Command::RevealFile { path }),
+            Action::CopyFilePath(path) => {
+                let text = path.display().to_string();
+                crate::clipboard::write(cx, gpui::ClipboardItem::new_string(text));
             }
             Action::Switch(thread) => self.switch_kind(thread, cx),
             Action::CopyConversation(thread) => {

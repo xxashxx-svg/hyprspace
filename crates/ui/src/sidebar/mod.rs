@@ -24,7 +24,7 @@ mod select;
 mod working;
 pub(crate) use icon::Look;
 pub(crate) use icon_picker::IconPicker;
-pub(crate) use jump::{Hold, NextWaiting, bind_keys};
+pub(crate) use jump::{Hold, Jump, NextWaiting, bind_keys};
 pub(crate) use row::tag;
 pub(crate) use select::{Sweep, Verb, verb_badge};
 
@@ -1283,8 +1283,45 @@ impl Root {
                 )),
             )
             .child(note.unwrap_or_else(|| div().flex_1().into_any_element()))
+            .children(self.strain_button(cx))
             .child(self.update_button(cx))
             .into_any_element()
+    }
+
+    /// A warning while this computer runs short, saying of what. It opens Settings, Resources.
+    fn strain_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let s = &self.strain;
+        if !s.any() {
+            return None;
+        }
+        let gb = |b: u64| format!("{:.1} GB", b as f64 / (1u64 << 30) as f64);
+        let lines: Vec<String> = [
+            s.memory.map(|m| format!("Memory is low: {} free.", gb(m))),
+            s.disk.map(|d| format!("Disk is low: {} free.", gb(d))),
+            s.cpu.map(|c| format!("CPU is at {c}%.")),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let tip = format!("{} Agents may slow down.", lines.join(" "));
+        Some(
+            div()
+                .id("sidebar-strain")
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size(px(28.))
+                .rounded(px(RADIUS))
+                .cursor_pointer()
+                .hover(|s| s.bg(row_hover()))
+                .child(icon("triangle-alert", 15., colors::busy()))
+                .tooltip(tip_text(tip))
+                .on_click(cx.listener(|r, _: &ClickEvent, window, cx| {
+                    r.open_settings_at(crate::settings::Tab::Resources, window, cx)
+                }))
+                .into_any_element(),
+        )
     }
 
     fn update_button(&self, cx: &mut Context<Self>) -> AnyElement {

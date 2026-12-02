@@ -2,6 +2,7 @@ package com.hyprspace.android.ui.thread
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -33,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -85,6 +88,7 @@ fun ModelSheet(
     val h = LocalHues.current
     var picked by remember(catalog?.agent) { mutableStateOf(model.substringBefore('[')) }
     var level by remember(catalog?.agent) { mutableStateOf(effort) }
+    var query by remember(catalog?.agent) { mutableStateOf("") }
     val host = LocalView.current
     fun pick(m: String, e: String) {
         picked = m
@@ -102,12 +106,18 @@ fun ModelSheet(
         ) {
             Text("Model", style = MaterialTheme.typography.titleLarge, color = h.text1)
             top?.invoke()
+            if (catalog != null && catalog.models.size > 6) ModelSearch(query) { query = it }
             if (catalog != null) Column(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(h.ink(0.04f)).padding(4.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 val shown = catalog.modelOr(picked)
-                for (m in catalog.models.filter { it.id.isNotEmpty() }) {
+                val q = query.trim()
+                val found = catalog.models.filter {
+                    it.id.isNotEmpty() && (q.isEmpty() || it.label.contains(q, ignoreCase = true) || it.id.contains(q, ignoreCase = true))
+                }
+                if (found.isEmpty()) Text("No models match", Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium, color = h.text3)
+                for (m in found) {
                     ModelRow(m, m.id == shown) { host.feel(Feel.Tick); pick(m.id, level.takeIf { it in catalog.effortsFor(m.id) } ?: "") }
                 }
             }
@@ -119,6 +129,32 @@ fun ModelSheet(
             bottom?.invoke()
             if (note.isNotEmpty()) Text(note, style = MaterialTheme.typography.bodySmall, color = h.text3)
             Spacer(Modifier.height(8.dp))
+        }
+    }
+}
+
+@Composable
+private fun ModelSearch(query: String, onQuery: (String) -> Unit) {
+    val h = LocalHues.current
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(h.ink(0.04f)).padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(painterResource(R.drawable.ic_search), null, Modifier.size(16.dp), tint = h.text3)
+        Box(Modifier.weight(1f)) {
+            if (query.isEmpty()) Text("Search models", style = MaterialTheme.typography.bodyLarge, color = h.text3)
+            BasicTextField(
+                value = query,
+                onValueChange = onQuery,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = h.text1),
+                cursorBrush = SolidColor(h.accent),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (query.isNotEmpty()) {
+            Icon(painterResource(R.drawable.ic_x), "Clear", Modifier.size(16.dp).clickableQuiet { onQuery("") }, tint = h.text3)
         }
     }
 }

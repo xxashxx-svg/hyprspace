@@ -190,6 +190,10 @@ impl Editor {
         e
     }
 
+    pub fn text(&self) -> &str {
+        self.buf.text()
+    }
+
     pub fn dirty(&self) -> bool {
         self.buf.text() != self.saved
     }

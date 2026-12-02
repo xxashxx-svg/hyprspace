@@ -37,7 +37,7 @@ flate2 = "1"
 
 # the processes under each terminal's shell, to see which agent runs there (running.rs); gpui's
 # screen capture already builds this crate
-sysinfo = { version = "0.31", default-features = false, features = ["system"] }
+sysinfo = { version = "0.31", default-features = false, features = ["system", "disk"] }
 
 # a folder's git status is read again when its files change, not on a timer (watch.rs)
 notify = "8.2"

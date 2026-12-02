@@ -366,6 +366,8 @@ pub struct Board {
     pub present: bool,
     /// Each agent's limits, as the usage meter last read them.
     pub usage: Vec<BoardUsage>,
+    /// What the computer runs short of right now, for a warning on the phone.
+    pub strain: crate::resources::Strain,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1029,6 +1031,11 @@ mod tests {
                         }],
                         note: None,
                     }],
+                    strain: crate::resources::Strain {
+                        memory: Some(1_610_612_736),
+                        disk: None,
+                        cpu: Some(97),
+                    },
                 }),
             },
             Down::Transcript {

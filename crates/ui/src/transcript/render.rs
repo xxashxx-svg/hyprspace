@@ -43,14 +43,10 @@ pub fn view(
     window: &mut Window,
     cx: &mut Context<TranscriptView>,
 ) -> AnyElement {
-    if let Some(effort) = v.want_menu.take()
+    if std::mem::take(&mut v.want_menu)
         && let Some(spec) = v.model_spec()
     {
-        v.menu = Some(if effort {
-            ModelMenu::open_effort(&spec, window, cx)
-        } else {
-            ModelMenu::open(&spec, window, cx)
-        });
+        v.menu = Some(ModelMenu::open(&spec, window, cx));
     }
     if v._focus.is_empty() {
         let input = v.input.focus_handle(cx);
@@ -704,9 +700,9 @@ fn reply(v: &TranscriptView, ix: usize, part: usize, view: gpui::EntityId) -> An
         .flex()
         .flex_col()
         .gap(px(2.))
-        .text_size(px(14.))
-        .line_height(relative(1.65))
-        .text_color(colors::text1().opacity(0.9))
+        .text_size(px(15.))
+        .line_height(px(24.))
+        .text_color(colors::text1())
         .child(body)
         .when(last && !streaming(v, ix), |d| {
             let key = msg_key(view, ix);
@@ -2027,31 +2023,21 @@ fn composer(
     let focused = v.input.focus_handle(cx).is_focused(window);
     let model_chip = model_menu::anchored_chip(
         &v.anchor,
-        bar::model("thread-model", agent, v.model_label()).on_click(cx.listener(
-            |v, _: &ClickEvent, window, cx| {
-                if let Some(spec) = v.model_spec() {
-                    v.menu = Some(ModelMenu::open(&spec, window, cx));
-                    cx.notify();
-                }
-            },
-        )),
+        bar::model(
+            "thread-model",
+            agent,
+            v.model_label(),
+            v.model_spec().and_then(|s| model_menu::chip_detail(&s)),
+        )
+        .on_click(cx.listener(|v, e: &ClickEvent, window, cx| {
+            // without a catalog there is no picker, and permission lives in its foot
+            match v.model_spec() {
+                Some(spec) => v.menu = Some(ModelMenu::open(&spec, window, cx)),
+                None => v.perm_menu = Some(e.position()),
+            }
+            cx.notify();
+        })),
     );
-    let effort_chip = v
-        .model_spec()
-        .filter(|s| !s.efforts.is_empty() || s.long.is_some() || s.fast.is_some())
-        .map(|spec| {
-            model_menu::anchored_chip(
-                &v.effort_anchor,
-                bar::effort("thread-effort", &spec).on_click(cx.listener(
-                    |v, _: &ClickEvent, window, cx| {
-                        if let Some(spec) = v.model_spec() {
-                            v.menu = Some(ModelMenu::open_effort(&spec, window, cx));
-                            cx.notify();
-                        }
-                    },
-                )),
-            )
-        });
     // a live run with nothing typed can only be stopped; typed text steers it
     let action = if running && v.empty && v.images.is_empty() {
         widgets::stop("stop")
@@ -2091,8 +2077,6 @@ fn composer(
             bar::attach("thread-attach")
                 .on_click(cx.listener(|v, _: &ClickEvent, _, cx| v.pick_images(cx))),
             model_chip,
-            effort_chip,
-            permission_chip(v, cx),
             [action.into_any_element()],
         ))
         .when(v.ultra && agent == hyprspace_proto::Agent::Claude, |d| {
@@ -2479,16 +2463,6 @@ fn context((used, window): (u64, u64)) -> AnyElement {
         .into_any_element()
 }
 
-fn permission_chip(v: &TranscriptView, cx: &mut Context<TranscriptView>) -> AnyElement {
-    bar::permission("thread-permission", v.launch.permission)
-        .on_click(cx.listener(|v, e: &ClickEvent, _, cx| {
-            let at = e.position();
-            v.perm_menu = Some(gpui::point(at.x - px(40.), at.y));
-            cx.notify();
-        }))
-        .into_any_element()
-}
-
 pub(super) fn permission_menu(
     v: &TranscriptView,
     window: &mut Window,
@@ -2529,12 +2503,7 @@ fn model_menu(
 ) -> Option<AnyElement> {
     let spec = v.model_spec()?;
     let menu = v.menu.as_ref()?;
-    let anchor = if menu.is_effort() {
-        &v.effort_anchor
-    } else {
-        &v.anchor
-    };
-    model_menu::render(menu, &spec, anchor, window, cx)
+    model_menu::render(menu, &spec, &v.anchor, window, cx)
 }
 
 #[cfg(test)]

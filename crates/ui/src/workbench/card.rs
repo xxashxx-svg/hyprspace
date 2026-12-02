@@ -6,8 +6,8 @@
 use std::path::{Path, PathBuf};
 
 use gpui::{
-    AnyElement, ClickEvent, Context, FontWeight, IntoElement, KeyDownEvent, MouseButton, Window,
-    anchored, deferred, div, point, prelude::*,
+    AnyElement, ClickEvent, Context, FontWeight, IntoElement, KeyDownEvent, MouseButton,
+    StyleRefinement, Window, anchored, deferred, div, point, prelude::*,
 };
 use hyprspace_proto::{Command, Pane};
 use hyprspace_theme::MONO;
@@ -125,6 +125,27 @@ impl Root {
                         .into_any_element(),
                 );
             }
+            if !diff && viewer.read(cx).markdown() {
+                let source = !viewer.read(cx).previewing();
+                let v = viewer.clone();
+                actions.push(
+                    crate::widgets::button_frame("card-markdown")
+                        .h(px(24.))
+                        .px(px(9.))
+                        .mr(px(2.))
+                        .text_size(px(12.))
+                        .child(icon(
+                            if source { "file-text" } else { "file-code" },
+                            12.,
+                            colors::text2(),
+                        ))
+                        .child(if source { "Preview" } else { "Source" })
+                        .on_click(move |_: &ClickEvent, _, cx| {
+                            v.update(cx, |v, cx| v.toggle_source(cx))
+                        })
+                        .into_any_element(),
+                );
+            }
             if !diff && page(&path) {
                 let url = file_url(&path);
                 actions.push(
@@ -225,7 +246,12 @@ impl Root {
             // clicks inside stay inside; only the backdrop closes it
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(header)
-            .child(div().flex_1().min_h_0().child(viewer));
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .child(viewer.cached(StyleRefinement::default().size_full())),
+            );
         Some(
             deferred(
                 anchored().position(point(px(0.), px(0.))).child(

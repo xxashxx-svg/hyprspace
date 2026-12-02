@@ -56,6 +56,8 @@ class WireTest {
         assertEquals(listOf(1, 4), frame.cursor)
         assertEquals("/code/app", board.threads[0].cwd)
         assertEquals(42.0, board.usage.single().bars.single().percent, 0.0)
+        assertEquals(97, board.strain.cpu)
+        assertEquals(null, board.strain.disk)
         val fetched = all.filterIsInstance<Down.Fetched>()
         assertEquals("/media/0a1b2c", fetched[0].url)
         assertEquals(null, fetched[1].url)

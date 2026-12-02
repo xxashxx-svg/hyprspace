@@ -241,6 +241,7 @@ impl AppState {
             let due = match t.snooze {
                 Some(Snooze::Time { at }) => at <= now,
                 Some(Snooze::Done) => restart,
+                Some(Snooze::Forever) => false,
                 None => false,
             };
             if due {
@@ -376,6 +377,8 @@ pub enum Snooze {
     Time { at: u64 },
     /// When its agent finishes the turn it is on.
     Done,
+    /// Only when someone wakes it.
+    Forever,
 }
 
 impl Default for Thread {
@@ -487,13 +490,15 @@ pub enum ThreadKind {
     },
 }
 
-/// The right dock: whether it is out, how wide, and which tab.
+/// The right dock: whether it is out, how wide, the tabs open in it and the one in front. With
+/// none in front it shows its home page.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct DockPrefs {
     pub open: bool,
     pub width: f32,
-    pub tab: DockTab,
+    pub tab: Option<DockTab>,
+    pub tabs: Vec<DockTab>,
 }
 
 impl Default for DockPrefs {
@@ -501,8 +506,24 @@ impl Default for DockPrefs {
         Self {
             open: false,
             width: 320.0,
-            tab: DockTab::Files,
+            tab: None,
+            tabs: Vec::new(),
         }
+    }
+}
+
+impl DockPrefs {
+    pub fn show(&mut self, tab: DockTab) {
+        if !self.tabs.contains(&tab) {
+            self.tabs.push(tab);
+        }
+        self.tab = Some(tab);
+    }
+
+    /// The tab in front, if it is open. A state saved before tabs could close has one in front
+    /// and none open.
+    pub fn front(&self) -> Option<DockTab> {
+        self.tab.filter(|t| self.tabs.contains(t))
     }
 }
 
@@ -973,6 +994,7 @@ mod tests {
                     snoozed(1, Snooze::Time { at: 500 }),
                     snoozed(2, Snooze::Time { at: 2000 }),
                     snoozed(3, Snooze::Done),
+                    snoozed(5, Snooze::Forever),
                     Thread {
                         id: 4,
                         created: 900,
@@ -991,7 +1013,9 @@ mod tests {
         // after a restart no turn is left to finish, so that one wakes too
         assert_eq!(st.wake_due(1000, true), [3]);
         assert_eq!(st.wake_due(3000, false), [2]);
-        assert!(st.wake_due(4000, true).is_empty());
+        // one with no end waits for a person, even after a restart
+        assert!(st.wake_due(u64::MAX, true).is_empty());
+        assert!(st.thread(5).unwrap().1.snooze.is_some());
     }
 
     #[test]
@@ -1000,5 +1024,17 @@ mod tests {
         let json = r#"{"spaces":[{"id":1,"name":"a","grid":{"panes":[{"type":"thread","id":2}],"layouts":{"2":"cols"}}}]}"#;
         let s: AppState = serde_json::from_str(json).unwrap();
         assert_eq!(s.spaces[0].name, "a");
+    }
+
+    #[test]
+    fn a_dock_saved_with_one_tab_opens_on_its_home_page() {
+        let json = r#"{"dock":{"open":true,"width":300,"tab":"git"}}"#;
+        let mut s: AppState = serde_json::from_str(json).unwrap();
+        assert_eq!(s.dock.front(), None);
+        s.dock.show(DockTab::Files);
+        s.dock.show(DockTab::Git);
+        s.dock.show(DockTab::Files);
+        assert_eq!(s.dock.tabs, [DockTab::Files, DockTab::Git]);
+        assert_eq!(s.dock.front(), Some(DockTab::Files));
     }
 }

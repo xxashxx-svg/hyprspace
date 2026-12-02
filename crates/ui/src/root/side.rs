@@ -26,6 +26,16 @@ fn title_of(question: &str) -> String {
 }
 
 impl Root {
+    pub(crate) fn start_side_chat(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
+        let Screen::Thread(id) = self.screen else {
+            return;
+        };
+        if let Some(View::Structured(v)) = self.views.get(&id) {
+            let v = v.clone();
+            v.update(cx, |v, cx| v.ask_aside(window, cx));
+        }
+    }
+
     /// `prompt` asked in a side chat of `from`, opened in the dock.
     pub(crate) fn open_side(
         &mut self,

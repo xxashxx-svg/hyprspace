@@ -10,7 +10,8 @@ use std::time::Duration;
 
 use gpui::{
     Animation, AnimationExt, AnyElement, ClickEvent, Context, FontWeight, Hsla, IntoElement,
-    Transformation, UniformListScrollHandle, div, percentage, prelude::*, uniform_list,
+    MouseButton, MouseDownEvent, Transformation, UniformListScrollHandle, div, percentage,
+    prelude::*, uniform_list,
 };
 use hyprspace_proto::folder::{DirEntry, GitStatus};
 use hyprspace_proto::{Client, Command, FolderCommand, Pane};
@@ -273,6 +274,16 @@ impl Tree {
                     .text_color(d.color().opacity(0.85))
                     .child(letter)
             }))
+            .when(!dir, |row| {
+                let path = path.clone();
+                row.on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |_, e: &MouseDownEvent, _, cx| {
+                        cx.emit(DockEvent::FileMenu(e.position, path.clone()));
+                        cx.stop_propagation();
+                    }),
+                )
+            })
             .on_click(cx.listener(move |d, _: &ClickEvent, _, cx| {
                 if dir {
                     d.tree.toggle(&d.client, path.clone());

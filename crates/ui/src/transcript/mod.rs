@@ -16,7 +16,7 @@ mod delegated;
 mod find;
 mod from;
 mod handoff;
-mod links;
+pub(crate) mod links;
 mod model;
 mod motion;
 mod notice;
@@ -70,6 +70,13 @@ pub enum TranscriptEvent {
         Vec<hyprspace_proto::CommandInfo>,
     ),
     Open(hyprspace_proto::Pane),
+    /// A file a reply names was right-clicked at `at`.
+    FileMenu {
+        at: gpui::Point<gpui::Pixels>,
+        path: PathBuf,
+        line: Option<u32>,
+        col: Option<u32>,
+    },
     ViewChanges,
     NewThread,
     /// `/login`: sign the agent in again in a shell under the thread.
@@ -156,11 +163,10 @@ pub struct TranscriptView {
     task_poll: Option<Task<()>>,
     catalog: Option<AgentCatalog>,
     menu: Option<ModelMenu>,
-    want_menu: Option<bool>,
+    want_menu: bool,
     pending: bool,
     /// Where the model chip sits, for its menu to open from.
     anchor: Anchor,
-    effort_anchor: Anchor,
     /// Runs of tool calls opened to their single calls, by the index of their first call.
     open_runs: HashSet<usize>,
     /// The reply box is empty, so a live run shows Stop instead of Send.
@@ -368,10 +374,9 @@ impl TranscriptView {
             task_poll: None,
             catalog: None,
             menu: None,
-            want_menu: None,
+            want_menu: false,
             pending: false,
             anchor: Anchor::default(),
-            effort_anchor: Anchor::default(),
             open_runs: HashSet::new(),
             empty: thread.draft.is_empty(),
             ultra: ring::says_ultrathink(&thread.draft),
@@ -1831,6 +1836,7 @@ impl model_menu::Host for TranscriptView {
             default_effort: catalog.default_effort(&model),
             long: crate::models::takes_long(agent, &model).then(|| crate::models::is_long(&model)),
             fast: crate::models::takes_fast(agent, &model).then_some(self.launch.fast),
+            permission: self.launch.permission,
             agent,
             model,
             effort,
@@ -1846,6 +1852,11 @@ impl model_menu::Host for TranscriptView {
 
     fn model_menu(&mut self) -> &mut Option<ModelMenu> {
         &mut self.menu
+    }
+
+    fn open_permission(&mut self, at: gpui::Point<gpui::Pixels>, cx: &mut Context<Self>) {
+        self.perm_menu = Some(at);
+        cx.notify();
     }
 
     fn choose(&mut self, choice: Choice, cx: &mut Context<Self>) {

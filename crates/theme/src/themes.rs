@@ -1,7 +1,7 @@
 // The themes of src/themes.ts: a hue and a name, with both sides derived from the hue the
 // same way, so they read as one family. Shared bits (status colors, ANSI) come from tokens.css.
 
-use crate::oklch::{oklch, oklch_a};
+use crate::oklch::oklch;
 use crate::syntax;
 use crate::{Color, Theme};
 
@@ -187,9 +187,9 @@ fn make(hue: f64, tint: f64, (al, ac): (f64, f64), dark: bool) -> Theme {
             term_fg: oklch(0.95, tint / 2.0, hue),
             cursor: oklch(0.82, ac.min(0.1), hue),
             selection: if ac > 0.0 {
-                oklch_a(0.82, ac.min(0.1), hue, 0.25)
+                oklch(0.45, ac.min(0.09), hue)
             } else {
-                oklch_a(0.62, 0.17, 255.0, 0.38)
+                oklch(0.4, 0.178, 262.0)
             },
             ansi: XTERM,
             syntax: syntax::derive(hue, tint, true),
@@ -230,9 +230,9 @@ fn make(hue: f64, tint: f64, (al, ac): (f64, f64), dark: bool) -> Theme {
             term_fg: oklch(0.25, tint, hue),
             cursor: oklch(al, ac, hue),
             selection: if ac > 0.0 {
-                oklch_a(al, ac, hue, 0.22)
+                oklch(0.88, ac.min(0.06), hue)
             } else {
-                oklch_a(0.62, 0.17, 255.0, 0.28)
+                oklch(0.86, 0.07, 255.0)
             },
             ansi: XTERM_LIGHT,
             syntax: syntax::derive(hue, tint, false),

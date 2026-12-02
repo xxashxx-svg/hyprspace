@@ -13,6 +13,7 @@ use serde_json::Value;
 
 const CLAUDE_EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
 const CODEX_EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
+const NO_XHIGH: &[&str] = &["low", "medium", "high", "max"];
 
 fn medium(id: &str, label: &str) -> ModelInfo {
     ModelInfo {
@@ -39,19 +40,24 @@ pub fn fallback(agent: Agent) -> AgentCatalog {
             vec![
                 medium("claude-opus-5-5", "Opus 5.5"),
                 medium("claude-fable-5-2", "Fable 5.2"),
-                model("claude-fable-5-1", "Fable 5.1", None, &[]),
-                model("claude-fable-5", "Fable 5", None, &[]),
+                medium("claude-fable-5-1", "Fable 5.1"),
+                medium("claude-fable-5", "Fable 5"),
                 model("claude-opus-5", "Opus 5", None, &[]),
                 model("claude-opus-4-8", "Opus 4.8", None, &[]),
                 ModelInfo {
                     default_effort: Some("xhigh".into()),
                     ..model("claude-opus-4-7", "Opus 4.7", None, &[])
                 },
-                model("claude-opus-4-6", "Opus 4.6", None, &[]),
-                model("claude-opus-4-5-20251101", "Opus 4.5", None, &[]),
-                medium("claude-sonnet-5-5", "Sonnet 5.5"),
+                model("claude-opus-4-6", "Opus 4.6", None, NO_XHIGH),
+                model("claude-opus-4-5-20251101", "Opus 4.5", None, NO_XHIGH),
+                model("claude-sonnet-5-5", "Sonnet 5.5", None, &[]),
                 model("claude-sonnet-5", "Sonnet 5", None, &[]),
-                model("claude-sonnet-4-6", "Sonnet 4.6", None, &[]),
+                model(
+                    "claude-sonnet-4-6",
+                    "Sonnet 4.6",
+                    None,
+                    &["low", "medium", "high"],
+                ),
                 medium("claude-haiku-5-5", "Haiku 5.5"),
                 model("claude-haiku-4-5-20251001", "Haiku 4.5", None, &[]),
             ],
@@ -59,12 +65,14 @@ pub fn fallback(agent: Agent) -> AgentCatalog {
         ),
         Agent::Codex => (
             vec![
+                model("gpt-6.2-sol", "GPT-6.2 Sol", None, &ultra),
+                model("gpt-6.2-astra", "GPT-6.2 Astra", None, &ultra),
+                model("gpt-6.1-terra", "GPT-6.1 Terra", None, &ultra),
                 model("gpt-6.1-sol", "GPT-6.1 Sol", None, &ultra),
                 model("gpt-6-astra", "GPT-6 Astra", None, &ultra),
                 model("gpt-6-sol", "GPT-6 Sol", None, &ultra),
                 model("gpt-6-luna", "GPT-6 Luna", None, &[]),
                 model("gpt-5.6-sol", "GPT-5.6 Sol", None, &ultra),
-                model("gpt-6.1-terra", "GPT-6.1 Terra", None, &ultra),
                 model("gpt-5.6-terra", "GPT-5.6 Terra", None, &ultra),
                 model("gpt-5.6-luna", "GPT-5.6 Luna", None, &[]),
                 model(
@@ -87,6 +95,8 @@ pub fn fallback(agent: Agent) -> AgentCatalog {
 /// Codex models a thread starts on when the config names none, newest first: the first one the
 /// account lists.
 const CODEX_PREFERRED: &[&str] = &[
+    "gpt-6.2-sol",
+    "gpt-6.2-astra",
     "gpt-6.1-sol",
     "gpt-6-astra",
     "gpt-6-sol",
@@ -232,6 +242,10 @@ mod tests {
         );
         assert_eq!(
             claude.default_effort("claude-sonnet-5-5").as_deref(),
+            Some("high")
+        );
+        assert_eq!(
+            claude.default_effort("claude-fable-5-1").as_deref(),
             Some("medium")
         );
         assert_eq!(
@@ -239,6 +253,16 @@ mod tests {
             Some("high")
         );
         assert_eq!(claude.efforts_for("claude-opus-5-5"), CLAUDE_EFFORTS);
+        assert_eq!(claude.efforts_for("claude-opus-4-6"), NO_XHIGH);
+        assert_eq!(
+            claude.default_effort("claude-sonnet-4-6").as_deref(),
+            Some("high")
+        );
+        assert!(
+            !claude
+                .efforts_for("claude-sonnet-4-6")
+                .contains(&"max".into())
+        );
         let codex = fallback(Agent::Codex);
         assert_eq!(codex.efforts_for("gpt-6-astra").last().unwrap(), "ultra");
         assert_eq!(codex.efforts_for("gpt-5.5").len(), 4);
@@ -324,7 +348,7 @@ model = \"other\"
             ("claude-opus-5-5".into(), Some("medium".into()))
         );
         assert_eq!(first("{}").1.as_deref(), Some("medium"));
-        assert_eq!(first(r#"{"model":"sonnet"}"#).1.as_deref(), Some("medium"));
+        assert_eq!(first(r#"{"model":"sonnet"}"#).1.as_deref(), Some("high"));
         assert_eq!(
             first(r#"{"model":"opus","effortLevel":"high"}"#)
                 .1

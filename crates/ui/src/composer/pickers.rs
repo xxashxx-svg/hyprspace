@@ -1,4 +1,4 @@
-// The composer's permission picker, and the names for effort levels that the effort menu shows.
+// The composer's permission picker, and the names for effort levels that the model picker shows.
 
 use gpui::{
     AnyElement, ClickEvent, Context, FontWeight, IntoElement, Pixels, Point, Window, div,

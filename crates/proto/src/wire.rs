@@ -160,6 +160,14 @@ pub enum Command {
         line: Option<u32>,
         col: Option<u32>,
     },
+    /// Keep the computer from sleeping, while an agent works on it.
+    KeepAwake {
+        on: bool,
+    },
+    /// Show a file selected in Explorer or Finder.
+    RevealFile {
+        path: PathBuf,
+    },
     /// Answered with `Event::State`.
     LoadState,
     SaveState {
@@ -361,6 +369,8 @@ pub enum Event {
     Usage(UsageEvent),
     Skills(SkillEvent),
     Resources(Resources),
+    /// This computer ran short of memory, disk or CPU, or stopped being short.
+    Strain(crate::resources::Strain),
     /// Each session that has servers, with them in port order.
     Servers(Vec<(SessionId, Vec<crate::resources::Server>)>),
     /// The window in front, captured by the screenshot shortcut, and its title.
@@ -498,6 +508,10 @@ mod tests {
                 line: Some(3),
                 col: None,
             },
+            Command::RevealFile {
+                path: PathBuf::from("/w/a.rs"),
+            },
+            Command::KeepAwake { on: true },
             Command::FindImage {
                 id: SessionId(2),
                 cwd: PathBuf::from("/w"),
@@ -716,6 +730,10 @@ mod tests {
                     },
                 )],
                 machine_cpu: 31.0,
+                ..Default::default()
+            }),
+            Event::Strain(crate::resources::Strain {
+                memory: Some(1 << 30),
                 ..Default::default()
             }),
         ];

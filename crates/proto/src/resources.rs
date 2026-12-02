@@ -49,6 +49,22 @@ pub struct Resources {
     pub machine_free: u64,
 }
 
+/// What this computer runs short of right now. Each is set only while it is short: the memory
+/// or disk left in bytes, or the CPU's use in percent.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Strain {
+    pub memory: Option<u64>,
+    pub disk: Option<u64>,
+    pub cpu: Option<u8>,
+}
+
+impl Strain {
+    pub fn any(&self) -> bool {
+        self.memory.is_some() || self.disk.is_some() || self.cpu.is_some()
+    }
+}
+
 impl Resources {
     pub fn total(&self) -> Load {
         let mut total = self.app;

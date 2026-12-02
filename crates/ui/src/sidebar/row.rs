@@ -537,6 +537,12 @@ impl Root {
             if self.busy(id) {
                 times.push(MenuEntry::item("Until it finishes", Action::SnoozeDone(id)));
             }
+            if self.local_thread(id) {
+                times.push(MenuEntry::item(
+                    "Until I wake it",
+                    Action::SnoozeForever(id),
+                ));
+            }
             times.push(MenuEntry::item("Custom...", Action::SnoozeCustom(id)));
             menu.push(MenuEntry::Sub {
                 label: "Snooze".into(),

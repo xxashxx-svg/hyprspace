@@ -15,7 +15,7 @@ use gpui::{
     prelude::*,
 };
 use hyprspace_proto::phone::Ask;
-use hyprspace_proto::{Agent, Draft, Snooze, Thread, ThreadKind};
+use hyprspace_proto::{Agent, Command, Draft, Snooze, Thread, ThreadKind};
 
 use super::{Root, Screen};
 use crate::assets::icon;
@@ -61,6 +61,19 @@ impl Root {
             .filter(|&t| t < crate::machines::FIRST && self.busy(t))
             .collect();
         threads.len()
+    }
+
+    /// Keeps the computer awake while an agent here is mid-turn. One waiting on an answer can
+    /// wait all night, so it lets the computer sleep.
+    pub(crate) fn sync_awake(&mut self) {
+        let on = self
+            .status
+            .iter()
+            .any(|(&t, &s)| t < crate::machines::FIRST && s == Status::Working);
+        if on != self.awake {
+            self.awake = on;
+            self.client.send(Command::KeepAwake { on });
+        }
     }
 
     /// On screen, which auto-settle leaves alone.
@@ -545,6 +558,15 @@ impl Root {
                 .into_any_element(),
             );
         }
+        if self.local_thread(thread) {
+            rows.push(
+                choice("snooze-forever", "Until I wake it", String::new())
+                    .on_click(cx.listener(move |r, _: &ClickEvent, window, cx| {
+                        r.snooze(thread, Some(Snooze::Forever), window, cx)
+                    }))
+                    .into_any_element(),
+            );
+        }
         rows.push(
             choice("snooze-custom", "Custom...", String::new())
                 .on_click(
@@ -648,9 +670,18 @@ impl Root {
     }
 
     /// When a snoozed thread wakes, for its row.
+    /// A thread this computer hosts. Another computer on an older version can't read a snooze
+    /// with no end, so those threads don't offer one.
+    pub(crate) fn local_thread(&self, thread: u64) -> bool {
+        self.state
+            .thread(thread)
+            .is_some_and(|(s, _)| s.machine.is_none())
+    }
+
     pub(crate) fn wake_text(&self, snooze: Snooze) -> String {
         match snooze {
             Snooze::Done => "when it finishes".into(),
+            Snooze::Forever => "until you wake it".into(),
             Snooze::Time { at } => wake_label(local(at), local_now()),
         }
     }

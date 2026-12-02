@@ -5,11 +5,12 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use gpui::{App, Window};
+use gpui::{App, Pixels, Point, Window};
 
 pub type Open = Rc<dyn Fn(&str, &mut Window, &mut App)>;
 pub type File = Rc<dyn Fn(&str) -> Option<PathBuf>>;
 pub type Show = Rc<dyn Fn(PathBuf, &mut Window, &mut App)>;
+pub type Menu = Rc<dyn Fn(&str, Point<Pixels>, &mut Window, &mut App)>;
 
 pub struct Links {
     /// Opens what a link points at.
@@ -18,6 +19,8 @@ pub struct Links {
     pub file: File,
     /// Shows a picture full size.
     pub show: Show,
+    /// Opens the right-click menu for the file a link names.
+    pub menu: Menu,
 }
 
 thread_local! {

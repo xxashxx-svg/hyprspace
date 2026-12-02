@@ -33,20 +33,25 @@ pub fn card(c: &Composer, cx: &mut Context<Composer>) -> AnyElement {
     let model_chip: AnyElement = match &pick {
         Some(p) => model_menu::anchored_chip(
             &c.anchor,
-            bar::model("composer-model", p.agent, model_label(c, p))
-                .when(c.also_count() > 0, |d| {
-                    d.child(
-                        div()
-                            .flex_none()
-                            .px(px(4.))
-                            .rounded(px(4.))
-                            .bg(colors::ink(0.08))
-                            .text_size(px(10.5))
-                            .text_color(colors::text2())
-                            .child(format!("+{}", c.also_count())),
-                    )
-                })
-                .on_click(cx.listener(|c, _: &ClickEvent, window, cx| c.open_models(window, cx))),
+            bar::model(
+                "composer-model",
+                p.agent,
+                model_label(c, p),
+                c.model_spec().and_then(|s| model_menu::chip_detail(&s)),
+            )
+            .when(c.also_count() > 0, |d| {
+                d.child(
+                    div()
+                        .flex_none()
+                        .px(px(4.))
+                        .rounded(px(4.))
+                        .bg(colors::ink(0.08))
+                        .text_size(px(10.5))
+                        .text_color(colors::text2())
+                        .child(format!("+{}", c.also_count())),
+                )
+            })
+            .on_click(cx.listener(|c, _: &ClickEvent, window, cx| c.open_models(window, cx))),
         )
         .into_any_element(),
         None if c.all_agents().is_empty() => div()
@@ -65,19 +70,6 @@ pub fn card(c: &Composer, cx: &mut Context<Composer>) -> AnyElement {
             .child("No agent installed")
             .into_any_element(),
     };
-    let effort_chip = c
-        .model_spec()
-        .filter(|s| !s.efforts.is_empty() || s.long.is_some() || s.fast.is_some())
-        .map(|spec| {
-            model_menu::anchored_chip(
-                &c.effort_anchor,
-                bar::effort("composer-effort", &spec).on_click(
-                    cx.listener(|c, _: &ClickEvent, window, cx| c.open_effort(window, cx)),
-                ),
-            )
-        });
-    let permission_chip = bar::permission("composer-permission", c.prefs.permission)
-        .on_click(cx.listener(|c, e: &ClickEvent, _, cx| c.open_permission(e, cx)));
     let on = !c.terminal();
     let terminal_chip = (pick.is_some() && c.prefs.structured).then(|| {
         bar::chip("composer-structured")
@@ -181,8 +173,6 @@ pub fn card(c: &Composer, cx: &mut Context<Composer>) -> AnyElement {
             bar::attach("composer-attach")
                 .on_click(cx.listener(|c, _: &ClickEvent, _, cx| c.pick_images(cx))),
             model_chip,
-            effort_chip,
-            permission_chip,
             terminal_chip.into_iter().chain(schedule).chain([send]),
         ))
         .into_any_element()
@@ -301,25 +291,42 @@ pub fn resume_list(c: &Composer, cx: &mut Context<Composer>) -> Option<AnyElemen
             .child(div().flex_1().min_w_0().truncate().child(s.title.clone()))
             .child(
                 div()
+                    .relative()
                     .flex_none()
-                    .font_family(MONO)
-                    .text_size(px(10.5))
-                    .text_color(colors::text3())
-                    .group_hover(group.clone(), |d| d.invisible())
-                    .child(time::ago(s.modified, now)),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .px(px(7.))
-                    .py(px(2.))
-                    .rounded(px(6.))
-                    .bg(colors::ink(0.1))
-                    .text_size(px(11.))
-                    .text_color(colors::text1())
-                    .invisible()
-                    .group_hover(group, |d| d.visible())
-                    .child("Resume"),
+                    .flex()
+                    .items_center()
+                    .justify_end()
+                    .min_w(px(60.))
+                    .h_full()
+                    .child(
+                        div()
+                            .font_family(MONO)
+                            .text_size(px(10.5))
+                            .text_color(colors::text3())
+                            .group_hover(group.clone(), |d| d.invisible())
+                            .child(time::ago(s.modified, now)),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .right_0()
+                            .flex()
+                            .items_center()
+                            .invisible()
+                            .group_hover(group, |d| d.visible())
+                            .child(
+                                div()
+                                    .px(px(7.))
+                                    .py(px(2.))
+                                    .rounded(px(6.))
+                                    .bg(colors::ink(0.1))
+                                    .text_size(px(11.))
+                                    .text_color(colors::text1())
+                                    .child("Resume"),
+                            ),
+                    ),
             )
             .on_click(cx.listener(move |c, _: &ClickEvent, _, cx| c.resume(session.clone(), cx)))
     });

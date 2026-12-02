@@ -12,6 +12,7 @@ mod prs;
 mod quit;
 mod refs;
 mod render;
+pub(crate) use render::glyph;
 mod scheduled;
 mod settle;
 mod side;
@@ -65,12 +66,12 @@ pub struct Start {
     pub terminal: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rename {
     Thread(u64),
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Action {
     NewThread(u64),
     NewTerminal(u64),
@@ -82,10 +83,11 @@ pub enum Action {
     SnoozeUntil(u64, u64),
     /// Snoozes a thread until its agent finishes its turn.
     SnoozeDone(u64),
+    SnoozeForever(u64),
     SnoozeCustom(u64),
     MarkUnread(u64),
     SettlePicked,
-    SnoozePicked(u64),
+    SnoozePicked(hyprspace_proto::Snooze),
     UnreadPicked,
     DeletePicked,
     Wake(u64),
@@ -100,6 +102,9 @@ pub enum Action {
     /// Opens the space's icon picker where the menu was.
     ProjectIcon(u64),
     RegenerateTitle(u64),
+    EditFile(PathBuf, Option<u32>, Option<u32>),
+    RevealFile(PathBuf),
+    CopyFilePath(PathBuf),
 }
 
 /// One line of a right-click menu.
@@ -146,6 +151,10 @@ pub struct Root {
     typing: HashMap<u64, std::time::Instant>,
     title_tick: bool,
     closing: bool,
+    /// The engine was asked to keep the computer awake.
+    awake: bool,
+    /// What this computer runs short of, for the warning in the sidebar's foot.
+    pub(crate) strain: hyprspace_proto::resources::Strain,
     close_ok: bool,
     listed: u64,
     pub(crate) views: HashMap<u64, View>,
@@ -462,6 +471,8 @@ impl Root {
             typing: HashMap::new(),
             title_tick: false,
             closing: false,
+            awake: false,
+            strain: Default::default(),
             close_ok: false,
             listed: 0,
             views: HashMap::new(),
@@ -727,6 +738,10 @@ impl Root {
             Event::SidebarArt(result) => self.sidebar_art_arrived(result, cx),
             Event::Usage(e) => self.limits.update(cx, |l, cx| l.event(e, cx)),
             Event::Resources(reading) => self.resources_arrived(reading, cx),
+            Event::Strain(strain) => {
+                self.strain = strain;
+                cx.notify();
+            }
             Event::Snapshot(Err(why)) => self.notify(why, cx),
             Event::Snapshot(Ok((path, title))) => {
                 let into = match self.screen {

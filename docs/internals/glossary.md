@@ -40,8 +40,9 @@ gets it here first.
 - **Viewer**: the card over the window that shows a file or one file's diff. A text file in it can
   be edited and saved.
 - **Lightbox**: an image shown over the window, zoomable and movable.
-- **Dock**: the right panel (Ctrl+Shift+G) with the file tree and the git tab for the folder of the
-  thread on screen.
+- **Dock**: the right panel (Ctrl+Shift+G) for the folder of the thread on screen. Its tabs (Files,
+  Changes, Automations, side chats) open from its home page and close from the tab; with none open
+  it shows the home page.
 - **Opener**: an app that opens a folder: a code editor, or Explorer or Finder.
 - **Agent**: a coding CLI the user has installed and signed in to (`claude`, `codex`). Also a
   **provider** where the subject is the account behind it (sign-in, plan, usage). Settings'

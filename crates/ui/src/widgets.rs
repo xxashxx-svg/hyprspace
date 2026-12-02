@@ -260,6 +260,57 @@ fn float(
     .into_any_element()
 }
 
+pub const MENU_PAD: f32 = 4.;
+pub const MENU_ROW: f32 = 28.;
+
+/// A right-click menu, after the browser's own: words set in from the edge, rules across it.
+pub fn menu_box() -> Div {
+    div()
+        .relative()
+        .min_w(px(180.))
+        .max_w(px(340.))
+        .py(px(MENU_PAD))
+        .flex()
+        .flex_col()
+        .rounded(px(8.))
+        .border_1()
+        .border_color(colors::ink(0.1))
+        .bg(colors::surface2())
+        .shadow(colors::shadow())
+        .text_size(px(13.))
+        .text_color(colors::text1())
+}
+
+pub fn menu_row(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap(px(10.))
+        .h(px(MENU_ROW))
+        .mx(px(MENU_PAD))
+        .px(px(16.))
+        .rounded(px(4.))
+        .child(div().flex_1().min_w_0().truncate().child(label.into()))
+}
+
+pub fn menu_line(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    danger: bool,
+) -> Stateful<Div> {
+    menu_row(id, label)
+        .cursor_pointer()
+        .when(danger, |d| d.text_color(colors::error()))
+        .hover(move |s| {
+            if danger {
+                s.bg(colors::error().opacity(0.14))
+            } else {
+                s.bg(colors::ink(0.08))
+            }
+        })
+}
+
 /// The context-menu frame (menus.css).
 fn menu_frame() -> Stateful<Div> {
     div()

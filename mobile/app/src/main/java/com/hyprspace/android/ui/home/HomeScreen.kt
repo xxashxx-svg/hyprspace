@@ -82,6 +82,7 @@ import com.hyprspace.android.net.Pr
 import com.hyprspace.android.net.PrState
 import com.hyprspace.android.net.Shelf
 import com.hyprspace.android.net.SnoozeUntil
+import com.hyprspace.android.net.Strain
 import com.hyprspace.android.ui.AgentMark
 import com.hyprspace.android.ui.ConnStrip
 import com.hyprspace.android.ui.Feel
@@ -196,6 +197,7 @@ fun HomeScreen(app: App, onOpen: (Long) -> Unit, onSettings: () -> Unit, onPair:
         val update by app.updater.state.collectAsStateWithLifecycle()
         UpdateStrip(update) { app.updater.install() }
         app.nav.shared?.let { SharedStrip(it) { app.nav.shared = null } }
+        board?.strain?.takeIf { it.any }?.let { StrainStrip(it) }
         Crossfade(
             board == null,
             Modifier.weight(1f).clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)).background(h.canvas),
@@ -290,6 +292,26 @@ fun HomeScreen(app: App, onOpen: (Long) -> Unit, onSettings: () -> Unit, onPair:
                 onShared = { app.nav.shared = null },
             )
         }
+    }
+}
+
+/** The computer runs short of memory, disk or CPU, so its agents may slow down. */
+@Composable
+private fun StrainStrip(s: Strain) {
+    val h = LocalHues.current
+    val gb = { b: Long -> "%.1f GB".format(b / 1073741824.0) }
+    val text = listOfNotNull(
+        s.memory?.let { "Memory is low: ${gb(it)} free." },
+        s.disk?.let { "Disk is low: ${gb(it)} free." },
+        s.cpu?.let { "CPU is at $it%." },
+    ).joinToString(" ") + " Agents may slow down."
+    Row(
+        Modifier.fillMaxWidth().background(h.busy.copy(alpha = 0.12f)).padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(painterResource(R.drawable.ic_circle_alert), null, Modifier.size(14.dp), tint = h.busy)
+        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = h.text1, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 

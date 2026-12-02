@@ -7,9 +7,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use gpui::{
-    Animation, AnimationExt, AnyElement, ElementId, IntoElement, div, ease_in_out, prelude::*,
-};
+use gpui::{Animation, AnimationExt, AnyElement, ElementId, IntoElement, div, prelude::*};
 
 use crate::zoom::px;
 
@@ -128,6 +126,24 @@ pub fn ease_out(t: f32) -> f32 {
     1. - (1. - t).powi(3)
 }
 
+fn ease(t: f32) -> f32 {
+    let bez = |s: f32, a: f32, b: f32| {
+        3. * (1. - s).powi(2) * s * a + 3. * (1. - s) * s * s * b + s.powi(3)
+    };
+    let (mut lo, mut hi) = (0f32, 1f32);
+    for _ in 0..24 {
+        let mid = (lo + hi) / 2.;
+        if bez(mid, 0.25, 0.25) < t {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    bez((lo + hi) / 2., 0.1, 1.)
+}
+
+const FLOOR: f32 = 0.3;
+
 /// A panel's open state as last drawn and how often it changed. Each change plays the slide once,
 /// whichever code flipped the state.
 #[derive(Default)]
@@ -136,6 +152,7 @@ pub struct Flips {
     count: usize,
     /// When the last change happened.
     at: Option<Instant>,
+    from: f32,
 }
 
 impl Flips {
@@ -144,6 +161,7 @@ impl Flips {
     pub fn see(&mut self, open: bool) -> usize {
         if self.open.is_some_and(|o| o != open) {
             let now = Instant::now();
+            self.from = self.shown().unwrap_or(if open { 0. } else { 1. });
             self.count += 1;
             self.at = Some(now);
             if animations() {
@@ -161,6 +179,12 @@ impl Flips {
     fn progress(&self) -> Option<f32> {
         let at = self.at?;
         (self.count() > 0).then(|| (at.elapsed().as_secs_f32() / LENGTH.as_secs_f32()).min(1.))
+    }
+
+    fn shown(&self) -> Option<f32> {
+        let t = self.progress()?;
+        let to = if self.open? { 1. } else { 0. };
+        Some(self.from + (to - self.from) * ease(t))
     }
 
     pub fn count(&self) -> usize {
@@ -192,12 +216,11 @@ pub fn slide(
         .overflow_hidden()
         .when(end, |d| d.justify_end())
         .child(body);
-    let Some(t) = flips.progress().filter(|_| animations()) else {
+    let Some(o) = flips.shown().filter(|_| animations()) else {
         return frame
             .w(px(if open { full } else { shut }))
             .into_any_element();
     };
-    let (from, to) = if open { (shut, full) } else { (full, shut) };
     // an animation wrapped around the panel would change its buttons' element ids as it starts
     // and ends, and a quick second click lost its mouse-down; a ticker beside them keeps frames
     // coming instead
@@ -207,7 +230,8 @@ pub fn slide(
         |d, _| d,
     );
     frame
-        .w(px(from + (to - from) * ease_in_out(t)))
+        .w(px(shut + (full - shut) * o))
+        .when(shut == 0., |d| d.opacity(FLOOR + (1. - FLOOR) * o))
         .child(ticker)
         .into_any_element()
 }
@@ -305,5 +329,22 @@ mod tests {
         f.at = Some(Instant::now() - LENGTH * 3);
         assert_eq!(f.see(false), 0);
         assert_eq!(f.count(), 0);
+    }
+
+    #[test]
+    fn eases_like_css() {
+        assert!(ease(0.).abs() < 1e-4 && (ease(1.) - 1.).abs() < 1e-4);
+        assert!((ease(0.5) - 0.8024).abs() < 1e-3);
+    }
+
+    #[test]
+    fn turning_back_mid_slide_starts_where_the_edge_is() {
+        let mut f = Flips::default();
+        f.see(false);
+        f.see(true);
+        f.at = Some(Instant::now() - LENGTH / 2);
+        let here = f.shown().unwrap();
+        f.see(false);
+        assert!((f.shown().unwrap() - here).abs() < 0.05);
     }
 }

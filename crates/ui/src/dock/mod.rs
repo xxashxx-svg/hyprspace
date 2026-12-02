@@ -1,34 +1,40 @@
-// The right dock (Ctrl+Shift+G), after the Tauri app's Dock: the folder of the thread on screen as a
-// lazy file tree, its git working tree with a commit box, and the thread's side chats. It follows
-// whatever the root tells it to, polls git every few seconds while it is out, and hands files and
-// diffs back to the root to show in the viewer card.
+// The right dock (Ctrl+Shift+G), after T3 Code's and zeron's right panel: a home page that opens
+// tabs, the folder of the thread on screen as a lazy file tree, its git working tree with a commit
+// box, its automations, and the thread's side chats. It follows whatever the root tells it to,
+// polls git every few seconds while it is out, and hands files and diffs back to the root to show
+// in the viewer card.
 
 mod automations;
 mod files;
 mod git;
+mod home;
 pub(crate) mod kinds;
+mod tabs;
 
 use std::path::PathBuf;
 use std::time::Duration;
 
 use gpui::{
-    AnyElement, AnyView, ClickEvent, Context, EventEmitter, FontWeight, IntoElement, Render,
+    AnyElement, AnyView, App, Context, EventEmitter, FocusHandle, IntoElement, Render,
     SharedString, Task, Window, div, prelude::*,
 };
 use hyprspace_proto::state::DockTab;
 use hyprspace_proto::{Client, Command, FolderCommand, FolderEvent, Pane};
 
-use crate::assets::icon;
 use crate::colors;
 use crate::zoom::px;
 use files::Tree;
 use git::GitTab;
+pub use home::Home;
 
 pub enum DockEvent {
     /// A file or a diff for the viewer.
     Open(Pane),
-    Tab(DockTab),
+    /// A file in the tree was right-clicked at a point.
+    FileMenu(gpui::Point<gpui::Pixels>, PathBuf),
+    Tabs(Vec<DockTab>, Option<DockTab>),
     Hide,
+    SideChat,
     /// A side chat's tab picked, or `None` for Files or Git.
     Side(Option<u64>),
     BringBack(u64),
@@ -56,7 +62,10 @@ pub struct Dock {
     machine: Option<String>,
     folder: Option<PathBuf>,
     open: bool,
-    tab: DockTab,
+    tab: Option<DockTab>,
+    tabs: Vec<DockTab>,
+    home: Home,
+    focus: FocusHandle,
     tree: Tree,
     git: GitTab,
     sides: Vec<Side>,
@@ -89,7 +98,10 @@ impl Dock {
             machine: None,
             folder: None,
             open: false,
-            tab: DockTab::Files,
+            tab: None,
+            tabs: Vec::new(),
+            home: Home::default(),
+            focus: cx.focus_handle(),
             tree: Tree::default(),
             git: GitTab::new(cx),
             sides: Vec::new(),
@@ -108,7 +120,7 @@ impl Dock {
         folder: Option<PathBuf>,
         machine: Option<String>,
         open: bool,
-        tab: DockTab,
+        (tabs, tab): (Vec<DockTab>, Option<DockTab>),
         viewing: Option<PathBuf>,
         cx: &mut Context<Self>,
     ) {
@@ -120,6 +132,7 @@ impl Dock {
         let opened = open && !self.open;
         self.folder = folder;
         self.open = open;
+        self.tabs = tabs;
         self.tab = tab;
         self.tree.viewing = viewing;
         if moved {
@@ -147,6 +160,13 @@ impl Dock {
         self.side = side;
         self.idle = idle;
         cx.notify();
+    }
+
+    pub fn set_home(&mut self, home: Home, cx: &mut Context<Self>) {
+        if self.home != home {
+            self.home = home;
+            cx.notify();
+        }
     }
 
     pub fn machine(&self) -> Option<&str> {
@@ -185,141 +205,52 @@ impl Dock {
         cx.notify();
     }
 
-    fn set_tab(&mut self, tab: DockTab, cx: &mut Context<Self>) {
+    fn front(&self) -> Option<DockTab> {
+        self.tab.filter(|t| self.tabs.contains(t))
+    }
+
+    fn set_tab(&mut self, tab: Option<DockTab>, cx: &mut Context<Self>) {
+        if let Some(t) = tab
+            && !self.tabs.contains(&t)
+        {
+            self.tabs.push(t);
+        }
         self.tab = tab;
         if self.side.take().is_some() {
             cx.emit(DockEvent::Side(None));
         }
-        cx.emit(DockEvent::Tab(tab));
+        cx.emit(DockEvent::Tabs(self.tabs.clone(), self.tab));
         cx.notify();
+    }
+
+    fn close_tab(&mut self, tab: DockTab, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(at) = self.tabs.iter().position(|&t| t == tab) else {
+            return;
+        };
+        self.tabs.remove(at);
+        if self.tab == Some(tab) {
+            self.tab = self
+                .tabs
+                .get(at)
+                .or_else(|| self.tabs.get(at.wrapping_sub(1)))
+                .copied();
+        }
+        self.focus_home(window, cx);
+        cx.emit(DockEvent::Tabs(self.tabs.clone(), self.tab));
+        cx.notify();
+    }
+
+    /// The home page takes keys only while it holds focus.
+    pub fn focus_home(&self, window: &mut Window, cx: &mut App) {
+        if self.front().is_none() && self.side.is_none() {
+            window.focus(&self.focus, cx);
+        }
     }
 
     fn shown_side(&self) -> Option<&Side> {
         let id = self.side?;
         self.sides.iter().find(|s| s.id == id)
     }
-
-    fn tabs(&self, cx: &mut Context<Self>) -> AnyElement {
-        // the Git tab carries how many files changed, so it shows from the Files tab too
-        let changed = self.git.changes();
-        let picked = self.shown_side().map(|s| s.id);
-        let tab = |id: &'static str, glyph: &str, label: &'static str, which: DockTab| {
-            let on = picked.is_none() && self.tab == which;
-            let count = (which == DockTab::Git && changed > 0).then(|| {
-                div()
-                    .font_family(hyprspace_theme::MONO)
-                    .text_size(px(11.))
-                    .text_color(if on { colors::text2() } else { colors::text3() })
-                    .child(changed.to_string())
-            });
-            segment(id.into(), on)
-                .flex_none()
-                .child(icon(
-                    glyph,
-                    13.,
-                    if on { colors::text1() } else { colors::text3() },
-                ))
-                .child(label)
-                .children(count)
-                .on_click(cx.listener(move |d, _: &ClickEvent, _, cx| d.set_tab(which, cx)))
-        };
-        let track = div()
-            .flex()
-            .min_w_0()
-            .items_center()
-            .gap(px(2.))
-            .p(px(3.))
-            .rounded(px(9.))
-            .bg(colors::ink(0.045))
-            .child(tab("dock-files", "folder-tree", "Files", DockTab::Files))
-            .child(tab("dock-git", "git-branch", "Git", DockTab::Git))
-            .when(
-                self.on_thread
-                    && (!self.automations.is_empty() || self.tab == DockTab::Automations),
-                |d| {
-                    d.child(tab(
-                        "dock-automations",
-                        "clock",
-                        "Automations",
-                        DockTab::Automations,
-                    ))
-                },
-            )
-            .children(self.sides.iter().map(|s| {
-                let (id, on) = (s.id, picked == Some(s.id));
-                let ink = if on { colors::text1() } else { colors::text3() };
-                segment(("dock-side", id).into(), on)
-                    .tooltip(crate::widgets::tip_text(s.title.clone()))
-                    .min_w(px(48.))
-                    .max_w(px(160.))
-                    .child(icon("message-square", 13., ink))
-                    .child(div().min_w_0().truncate().child(s.title.clone()))
-                    .on_click(cx.listener(move |d, _: &ClickEvent, _, cx| {
-                        d.side = Some(id);
-                        cx.emit(DockEvent::Side(Some(id)));
-                        cx.notify();
-                    }))
-            }));
-        div()
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(px(4.))
-            .h(px(42.))
-            .pl(px(8.))
-            .pr(px(6.))
-            .child(track)
-            .child(div().flex_1())
-            .children(picked.map(|id| {
-                let idle = self.idle;
-                crate::widgets::icon_button(
-                    ("side-back", id),
-                    "corner-down-left",
-                    crate::widgets::LARGE,
-                )
-                .tooltip(crate::widgets::tip(if idle {
-                    "Bring back: adds this side chat to the thread's next message"
-                } else {
-                    "Bring back works once the thread is idle"
-                }))
-                .when(!idle, |d| d.opacity(0.4).cursor_default())
-                .when(idle, |d| {
-                    d.on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-                        cx.emit(DockEvent::BringBack(id))
-                    }))
-                })
-            }))
-            .children(picked.map(|id| {
-                crate::widgets::icon_button(("side-delete", id), "trash-2", crate::widgets::LARGE)
-                    .tooltip(crate::widgets::tip("Delete side chat"))
-                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-                        cx.emit(DockEvent::DeleteSide(id))
-                    }))
-            }))
-            .child(
-                crate::widgets::icon_button("dock-x", "x", crate::widgets::LARGE)
-                    .tooltip(crate::widgets::tip("Hide"))
-                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(DockEvent::Hide))),
-            )
-            .into_any_element()
-    }
-}
-
-fn segment(id: gpui::ElementId, on: bool) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .gap(px(6.))
-        .h(px(26.))
-        .px(px(10.))
-        .rounded(px(6.))
-        .text_size(px(12.5))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(if on { colors::text1() } else { colors::text3() })
-        .cursor_pointer()
-        .when(on, |d| d.bg(colors::ink(0.1)))
-        .when(!on, |d| d.hover(|s| s.text_color(colors::text1())))
 }
 
 /// The dim note a tab shows when it has nothing to list.
@@ -352,15 +283,16 @@ fn empty(text: &'static str) -> AnyElement {
 impl Render for Dock {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let side = self.shown_side().cloned();
-        let body = match (&self.folder, self.tab, side) {
+        let body = match (&self.folder, self.front(), side) {
             (_, _, Some(side)) => div()
                 .size_full()
                 .child(side.view.clone())
                 .into_any_element(),
-            (_, DockTab::Automations, _) if self.on_thread => self.automations_tab(cx),
+            (_, None, _) => self.home(cx),
+            (_, Some(DockTab::Automations), _) if self.on_thread => self.automations_tab(cx),
             (None, ..) => empty("No folder yet. Open a project, or start a thread in a folder."),
-            (Some(_), DockTab::Files | DockTab::Automations, _) => self.files(cx),
-            (Some(_), DockTab::Git, _) => self.git_tab(window, cx),
+            (Some(_), Some(DockTab::Files | DockTab::Automations), _) => self.files(cx),
+            (Some(_), Some(DockTab::Git), _) => self.git_tab(window, cx),
         };
         div()
             .size_full()

@@ -6,7 +6,7 @@ use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use gpui::{App, Context, Window};
+use gpui::{App, Context, Pixels, Point, Window};
 use hyprspace_proto::Pane;
 
 use super::{TranscriptEvent, TranscriptView};
@@ -117,7 +117,7 @@ pub(super) fn handler(v: &TranscriptView, cx: &mut Context<TranscriptView>) -> R
         })
     };
     let open = {
-        let me = me.clone();
+        let (me, cwd) = (me.clone(), cwd.clone());
         Rc::new(move |url: &str, _: &mut Window, cx: &mut App| {
             if let Some((path, line, col)) = local.then(|| target(&cwd, url)).flatten() {
                 let pane = Pane::File { path, line, col };
@@ -127,10 +127,32 @@ pub(super) fn handler(v: &TranscriptView, cx: &mut Context<TranscriptView>) -> R
             }
         })
     };
-    let show = Rc::new(move |path: PathBuf, _: &mut Window, cx: &mut App| {
-        let _ = me.update(cx, |_, cx| cx.emit(TranscriptEvent::ShowMedia(path)));
-    });
-    Rc::new(Links { open, file, show })
+    let show = {
+        let me = me.clone();
+        Rc::new(move |path: PathBuf, _: &mut Window, cx: &mut App| {
+            let _ = me.update(cx, |_, cx| cx.emit(TranscriptEvent::ShowMedia(path)));
+        })
+    };
+    let menu = Rc::new(
+        move |url: &str, at: Point<Pixels>, _: &mut Window, cx: &mut App| {
+            if let Some((path, line, col)) = local.then(|| target(&cwd, url)).flatten() {
+                let _ = me.update(cx, |_, cx| {
+                    cx.emit(TranscriptEvent::FileMenu {
+                        at,
+                        path,
+                        line,
+                        col,
+                    })
+                });
+            }
+        },
+    );
+    Rc::new(Links {
+        open,
+        file,
+        show,
+        menu,
+    })
 }
 
 #[cfg(test)]

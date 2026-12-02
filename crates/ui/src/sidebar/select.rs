@@ -3,6 +3,8 @@ use gpui::{
     prelude::*,
 };
 
+use hyprspace_proto::Snooze;
+
 use crate::colors;
 use crate::root::{Action, MenuEntry, MenuItems, Root, Screen};
 use crate::time::{local_now, presets, to_ms, wake_short};
@@ -84,14 +86,20 @@ impl Root {
     pub(crate) fn bulk_menu(&self) -> MenuItems {
         let n = self.selection.len();
         let now = local_now();
-        let times = presets(now)
+        let mut times: Vec<MenuEntry> = presets(now)
             .into_iter()
             .map(|p| MenuEntry::Item {
                 label: p.label.into(),
                 hint: Some(wake_short(p.at, now).into()),
-                action: Action::SnoozePicked(to_ms(p.at)),
+                action: Action::SnoozePicked(Snooze::Time { at: to_ms(p.at) }),
             })
             .collect();
+        if self.selection.iter().all(|&id| self.local_thread(id)) {
+            times.push(MenuEntry::item(
+                "Until I wake them",
+                Action::SnoozePicked(Snooze::Forever),
+            ));
+        }
         let local = self.selection.iter().any(|&id| {
             self.state
                 .thread(id)
@@ -125,9 +133,7 @@ impl Root {
         let ids: Vec<u64> = self.selection.drain().collect();
         match action {
             Action::SettlePicked => self.settle_many(&ids, true, window, cx),
-            Action::SnoozePicked(at) => {
-                self.snooze_many(&ids, Some(hyprspace_proto::Snooze::Time { at }), window, cx)
-            }
+            Action::SnoozePicked(until) => self.snooze_many(&ids, Some(until), window, cx),
             Action::UnreadPicked => {
                 self.unseen.extend(ids.iter().filter(|&&id| {
                     self.state

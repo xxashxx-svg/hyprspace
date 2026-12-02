@@ -12,12 +12,13 @@ use gpui::{
 use super::{Action, MenuEntry, MenuItems, Root, Screen, SidebarDrag};
 use crate::sidebar::{MAX_WIDTH, MIN_WIDTH};
 use crate::slide::slide;
+use crate::widgets::{MENU_PAD, MENU_ROW, menu_line, menu_row};
 use crate::{colors, widgets};
 
 impl Root {
-    /// A right-click menu, after the native menus T3 Code shows: plain words in roomy rows, groups
-    /// split by a rule, a note on the right where one helps, and an arrow on the rows that open
-    /// more choices beside them while the pointer is on them.
+    /// A right-click menu, after the native menus T3 Code shows: plain words set in from the edge,
+    /// groups split by a rule across the whole menu, a note on the right where one helps, and an
+    /// arrow on the rows that open more choices beside them while the pointer is on them.
     fn menu(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (at, mut entries) = self.menu.clone()?;
         let mut waiting = Vec::new();
@@ -102,11 +103,9 @@ impl Root {
     }
 }
 
-const MENU_PAD: f32 = 5.;
-const MENU_ROW: f32 = 28.;
 const MENU_RULE: f32 = 9.;
 
-fn glyph(action: Action, label: &str) -> Option<&'static str> {
+pub(crate) fn glyph(action: &Action, label: &str) -> Option<&'static str> {
     Some(match action {
         Action::Pin(_, true) => "pin",
         Action::Pin(_, false) => "pin-off",
@@ -161,26 +160,18 @@ fn menu_panel(
         MenuEntry::Divider => div()
             .h(px(1.))
             .my(px((MENU_RULE - 1.) / 2.))
-            .mx(px(6.))
-            .bg(colors::ink(0.06))
+            .bg(colors::ink(0.08))
             .into_any_element(),
         MenuEntry::Item {
             label,
             hint,
             action,
         } => {
-            let action = *action;
+            let action = action.clone();
             let danger = matches!(action, Action::RemoveThread(_) | Action::DeletePicked);
             if matches!(action, Action::Switch(id) if waiting.contains(&id)) {
-                return div()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .h(px(MENU_ROW))
-                    .px(px(10.))
+                return menu_row((key, i), label.clone())
                     .text_color(colors::text3())
-                    .children(glyph(action, label).map(|m| icon(m, 14., colors::text3())))
-                    .child(div().flex_1().min_w_0().truncate().child(label.clone()))
                     .children(
                         hint.clone()
                             .map(|h| div().flex_none().text_size(px(12.)).child(h)),
@@ -188,7 +179,7 @@ fn menu_panel(
                     .into_any_element();
             }
             let armed = danger && armed;
-            menu_line((key, i), label.clone(), glyph(action, label), danger)
+            menu_line((key, i), label.clone(), danger)
                 .when(armed, |d| d.bg(colors::error().opacity(0.14)))
                 .children(hint.clone().map(|h| {
                     div()
@@ -218,14 +209,12 @@ fn menu_panel(
                         return;
                     }
                     r.delete_armed = false;
-                    r.act(action, window, cx)
+                    r.act(action.clone(), window, cx)
                 }))
                 .into_any_element()
         }
-        MenuEntry::Sub {
-            label, icon: mark, ..
-        } => {
-            menu_line((key, i), label.clone(), Some(*mark), false)
+        MenuEntry::Sub { label, .. } => {
+            menu_line((key, i), label.clone(), false)
                 .child(icon("chevron-right", 12., colors::text3()))
                 .on_hover(cx.listener(move |r, on: &bool, _, cx| {
                     if *on && r.menu_sub != Some(i) {
@@ -241,56 +230,10 @@ fn menu_panel(
                 .into_any_element()
         }
     });
-    div()
-        .relative()
-        .min_w(px(200.))
-        .max_w(px(340.))
-        .p(px(MENU_PAD))
-        .flex()
-        .flex_col()
-        .rounded(px(12.))
-        .border_1()
-        .border_color(colors::ink(0.1))
-        .bg(colors::surface2())
-        .shadow(colors::shadow())
-        .text_size(px(13.))
-        .text_color(colors::text1())
-        .children(rows)
+    widgets::menu_box().children(rows)
 }
 
 /// A menu row: its words, roomy, and lit while the pointer is on it.
-fn menu_line(
-    id: impl Into<gpui::ElementId>,
-    label: gpui::SharedString,
-    mark: Option<&'static str>,
-    danger: bool,
-) -> gpui::Stateful<gpui::Div> {
-    let ink = if danger {
-        colors::error()
-    } else {
-        colors::text2()
-    };
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .gap(px(10.))
-        .h(px(MENU_ROW))
-        .px(px(10.))
-        .rounded(px(6.))
-        .cursor_pointer()
-        .when(danger, |d| d.text_color(colors::error()))
-        .children(mark.map(|m| icon(m, 14., ink)))
-        .hover(move |s| {
-            if danger {
-                s.bg(colors::error().opacity(0.14))
-            } else {
-                s.bg(colors::ink(0.06))
-            }
-        })
-        .child(div().flex_1().min_w_0().truncate().child(label))
-}
-
 impl Render for Root {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.list_threads(cx);
@@ -340,6 +283,8 @@ impl Render for Root {
         let palette = self.palette_overlay(window, cx);
         let folders = self.folder_overlay(window, cx);
         let intro = self.intro_overlay(window, cx);
+        // a thread closed mid-turn leaves the status map without a status change
+        self.sync_awake();
         let update = crate::update::overlay(&self.updater, self.working(), cx);
         let lightbox = self.lightbox.as_ref().map(|(l, _)| {
             deferred(anchored().position(point(px(0.), px(0.))).child(l.clone())).with_priority(3)
@@ -406,6 +351,13 @@ impl Render for Root {
             .capture_any_mouse_up(
                 cx.listener(|r, _: &gpui::MouseUpEvent, window, cx| r.end_sweep(window, cx)),
             )
+            // a text box binds Ctrl+Z itself, and bindings run before any key listener
+            .capture_action(cx.listener(|r, _: &crate::input::Undo, window, cx| {
+                if r.can_undo() {
+                    cx.stop_propagation();
+                    r.undo(window, cx);
+                }
+            }))
             // a menu opened by the mouse has no focus of its own, so Esc is caught on its way in
             .capture_key_down(cx.listener(|r, e: &gpui::KeyDownEvent, window, cx| {
                 let m = &e.keystroke.modifiers;

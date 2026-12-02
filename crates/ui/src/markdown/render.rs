@@ -3,16 +3,19 @@
 // caller, so a reply and a quoted snippet can differ.
 
 use std::ops::Range;
+use std::rc::Rc;
 
 use gpui::{
-    AnyElement, Bounds, Canvas, FontStyle, FontWeight, HighlightStyle, InteractiveText,
-    IntoElement, ObjectFit, SharedString, StrikethroughStyle, StyledText, TextLayout,
-    TransformationMatrix, canvas, div, fill, img, point, prelude::*, relative, size,
+    AnyElement, App, Bounds, Canvas, FontStyle, FontWeight, HighlightStyle, InteractiveText,
+    IntoElement, MouseButton, MouseDownEvent, ObjectFit, SharedString, StrikethroughStyle,
+    StyledText, TextLayout, TransformationMatrix, Window, canvas, div, fill, img, point,
+    prelude::*, relative, size,
 };
 use hyprspace_theme::MONO;
 
 use super::code::CodeBlock;
 use super::label::{GAP, label};
+use super::links::Links;
 use super::select;
 use super::{Block, Inline, Style};
 use crate::colors;
@@ -25,7 +28,7 @@ pub fn render(blocks: &[Block], key: &str, fade: &[f32]) -> AnyElement {
     div()
         .flex()
         .flex_col()
-        .gap(px(10.))
+        .gap(px(16.))
         .children(
             blocks
                 .iter()
@@ -127,27 +130,32 @@ pub fn part(
     div()
         .flex()
         .flex_col()
-        .gap(px(10.))
+        .gap(px(16.))
         .children(seed)
         .children(groups)
         .into_any_element()
 }
 
 fn entry(start: Option<u64>, n: usize, item: &[Block], key: &str) -> gpui::Div {
-    let marker = match start {
-        Some(s) => format!("{}.", s + n as u64),
-        None => "•".into(),
-    };
-    div()
+    let gutter = div()
+        .flex_none()
+        .w(px(24.))
         .flex()
-        .gap_2()
-        .child(div().flex_none().min_w(px(14.)).child(marker))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .child(from(item, &format!("{key}-{n}"))),
-        )
+        .items_center()
+        .text_color(colors::text3());
+    let marker = match start {
+        Some(s) => gutter.child(format!("{}.", s + n as u64)),
+        None => gutter
+            .pl(px(4.))
+            .child(div().size(px(5.)).rounded_full().bg(colors::text3()))
+            .child(div().w_0().overflow_hidden().child("\u{a0}")),
+    };
+    div().flex().child(marker).child(
+        div()
+            .flex_1()
+            .min_w_0()
+            .child(from(item, &format!("{key}-{n}"))),
+    )
 }
 
 fn from(blocks: &[Block], key: &str) -> AnyElement {
@@ -168,14 +176,16 @@ fn block(b: &Block, key: &str) -> AnyElement {
     match b {
         Block::Paragraph(i) => inline(i, key),
         Block::Heading(level, i) => {
-            let size = match level {
-                1 => px(18.),
-                2 => px(16.),
-                _ => px(14.5),
+            let (size, line, above) = match level {
+                1 => (22., 30., 12.),
+                2 => (18., 26., 12.),
+                _ => (15., 24., 4.),
             };
             div()
-                .text_size(size)
-                .line_height(relative(1.3))
+                .pt(px(above))
+                .mb(px(-6.))
+                .text_size(px(size))
+                .line_height(px(line))
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(inline(i, key))
                 .into_any_element()
@@ -184,7 +194,7 @@ fn block(b: &Block, key: &str) -> AnyElement {
         Block::List { start, items } => div()
             .flex()
             .flex_col()
-            .gap_1()
+            .gap(px(6.))
             .children(
                 items
                     .iter()
@@ -276,7 +286,6 @@ fn columns(head: &[Inline], rows: &[Vec<Inline>]) -> Vec<(f32, f32)> {
 
 fn table(head: &[Inline], rows: &[Vec<Inline>], key: &str) -> AnyElement {
     let sizes = columns(head, rows);
-    let last = sizes.len().saturating_sub(1);
     let row = |cells: &[Inline], key: String, head: bool| {
         div()
             .flex()
@@ -286,18 +295,21 @@ fn table(head: &[Inline], rows: &[Vec<Inline>], key: &str) -> AnyElement {
                 let mut cell = div().flex_basis(relative(0.)).min_w(px(min));
                 cell.style().flex_grow = Some(grow);
                 cell.style().flex_shrink = Some(1.);
-                cell.pl(px(if i == 0 { 0. } else { 12. }))
-                    .pr(px(if i == last { 0. } else { 12. }))
+                cell.px(px(12.))
                     .py(px(7.))
                     .when(head, |d| {
-                        d.font_weight(FontWeight::SEMIBOLD)
-                            .text_color(colors::text1())
+                        d.font_weight(FontWeight::MEDIUM)
+                            .text_color(colors::text2())
                     })
                     .child(inline(c, &format!("{key}-{i}")))
             }))
     };
     div()
         .id(SharedString::from(format!("{key}-table")))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(colors::border1())
+        .text_size(px(14.))
         .overflow_x_scroll()
         .restrict_scroll_to_axis()
         .child(
@@ -357,6 +369,10 @@ pub fn inline(i: &Inline, key: &str) -> AnyElement {
         .iter()
         .filter_map(|(r, s)| Some((r.clone(), s.link.clone()?)))
         .collect();
+    let menu = handler
+        .clone()
+        .filter(|_| !links.is_empty())
+        .map(|h| file_menu(h, &layout, &links));
     let body = if links.is_empty() {
         text.into_any_element()
     } else {
@@ -377,6 +393,14 @@ pub fn inline(i: &Inline, key: &str) -> AnyElement {
             })
             .into_any_element()
     };
+    // caught before the links see it, since their click fires for any button
+    let body = match menu {
+        Some(menu) => div()
+            .capture_any_mouse_down(menu)
+            .child(body)
+            .into_any_element(),
+        None => body,
+    };
     let body = if code.is_empty() && icons.is_empty() {
         body
     } else {
@@ -387,6 +411,29 @@ pub fn inline(i: &Inline, key: &str) -> AnyElement {
             .into_any_element()
     };
     select::wrap(key, i.text.clone().into(), layout, body)
+}
+
+/// A right-click on a link that names a file opens that file's menu.
+fn file_menu(
+    h: Rc<Links>,
+    layout: &TextLayout,
+    links: &[(Range<usize>, String)],
+) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
+    let (layout, links) = (layout.clone(), links.to_vec());
+    move |e, window, cx| {
+        if e.button != MouseButton::Right {
+            return;
+        }
+        let Ok(at) = layout.index_for_position(e.position) else {
+            return;
+        };
+        if let Some((_, url)) = links.iter().find(|(r, _)| r.contains(&at))
+            && (h.file)(url).is_some()
+        {
+            (h.menu)(url, e.position, window, cx);
+            cx.stop_propagation();
+        }
+    }
 }
 
 /// Rounded chips under inline code, and each named file's icon in the room left for it.

@@ -204,6 +204,7 @@ impl Root {
             // the engine knows whether someone is at the computer, and fills it in
             present: false,
             usage: self.board_usage(cx),
+            strain: self.strain.clone(),
         }
     }
 

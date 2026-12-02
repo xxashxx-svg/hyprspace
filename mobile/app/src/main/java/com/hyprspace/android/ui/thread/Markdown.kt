@@ -5,6 +5,9 @@ package com.hyprspace.android.ui.thread
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.net.Uri
+import android.os.Build
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,6 +41,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
@@ -98,11 +104,29 @@ private val parser: Parser = Parser.builder()
 @Composable
 fun Markdown(text: String, modifier: Modifier = Modifier) {
     val parts = remember(text) { stretches(text) }
-    SelectionContainer(modifier) {
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            for (p in parts) Stretch(p)
+    val context = LocalContext.current
+    val web = LocalUriHandler.current
+    val links = remember(context, web) {
+        object : UriHandler {
+            override fun openUri(uri: String) {
+                if (Regex("^(https?|mailto):", RegexOption.IGNORE_CASE).containsMatchIn(uri)) web.openUri(uri) else copyPath(context, uri)
+            }
         }
     }
+    CompositionLocalProvider(LocalUriHandler provides links) {
+        SelectionContainer(modifier) {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                for (p in parts) Stretch(p)
+            }
+        }
+    }
+}
+
+// a file path in a reply is on the computer, not the phone, so a tap copies it
+private fun copyPath(context: android.content.Context, link: String) {
+    val path = Uri.decode(link.removePrefix("file://")).substringBefore('#').replace(Regex(""":\d+(:\d+)?$"""), "")
+    context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Path", path))
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) Toast.makeText(context, "Copied $path", Toast.LENGTH_SHORT).show()
 }
 
 // a layer each, so a stretch that stopped changing keeps its drawing while the last one grows
@@ -171,13 +195,13 @@ private fun Block(n: Node) {
             for (p in pics) Media(p.destination, inline(p, h).text)
         }
         is Heading -> {
-            val size = when (n.level) { 1 -> 21; 2 -> 19; 3 -> 17; else -> 16 }
+            val (size, line, above) = when (n.level) { 1 -> Triple(22, 30, 12); 2 -> Triple(18, 26, 12); else -> Triple(16, 24, 4) }
             Text(
                 inline(n, h),
-                style = body.copy(fontSize = size.sp, lineHeight = (size * 1.35f).sp),
+                style = body.copy(fontSize = size.sp, lineHeight = line.sp),
                 fontWeight = FontWeight.SemiBold,
                 color = h.text1,
-                modifier = Modifier.padding(top = 6.dp),
+                modifier = Modifier.padding(top = above.dp),
             )
         }
         is BulletList, is OrderedList -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

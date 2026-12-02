@@ -23,10 +23,11 @@ use gpui::{
     AppContext, Context, Entity, FocusHandle, Focusable, KeyBinding, Pixels, Point, SharedString,
     Task, Window, actions,
 };
+use hyprspace_proto::state::DockTab;
 use hyprspace_proto::{Command, FolderCommand, FolderEvent, Opener, Pane};
 
 use crate::dock::{Dock, DockEvent};
-use crate::root::{Root, Screen};
+use crate::root::{Root, Screen, View};
 use crate::viewer::{Viewer, ViewerEvent};
 
 actions!(
@@ -101,7 +102,13 @@ pub struct Work {
 
 /// The folder the dock follows, the computer it is on, whether the dock is out, and the file the
 /// viewer shows.
-type DockSync = (Option<PathBuf>, Option<String>, bool, Option<PathBuf>);
+type DockSync = (
+    Option<PathBuf>,
+    Option<String>,
+    bool,
+    (Vec<DockTab>, Option<DockTab>),
+    Option<PathBuf>,
+);
 
 impl Work {
     pub fn new(
@@ -213,6 +220,7 @@ impl Root {
         let v = cx.new(|cx| Viewer::new(client, cx));
         cx.subscribe_in(&v, window, |root, _, e: &ViewerEvent, window, cx| match e {
             ViewerEvent::Close => root.close_viewer_now(window, cx),
+            ViewerEvent::Open(pane) => root.show_viewer(pane.clone(), window, cx),
             // the card's title marks unsaved edits
             ViewerEvent::Dirty => cx.notify(),
         })
@@ -279,18 +287,28 @@ impl Root {
         self.apply_theme(window);
     }
 
-    pub(crate) fn toggle_dock(&mut self, _: &ToggleDock, _: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn toggle_dock(
+        &mut self,
+        _: &ToggleDock,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.state.dock.open = !self.state.dock.open;
+        if self.state.dock.open {
+            self.work.dock.update(cx, |d, cx| d.focus_home(window, cx));
+        }
         self.save();
         cx.notify();
     }
 
     fn on_dock(&mut self, e: &DockEvent, window: &mut Window, cx: &mut Context<Self>) {
         match e {
-            DockEvent::Tab(tab) => {
+            DockEvent::Tabs(tabs, tab) => {
+                self.state.dock.tabs = tabs.clone();
                 self.state.dock.tab = *tab;
                 self.save();
             }
+            DockEvent::SideChat => self.start_side_chat(window, cx),
             DockEvent::Hide => {
                 self.state.dock.open = false;
                 self.save();
@@ -299,6 +317,10 @@ impl Root {
                 self.open_path(path.clone(), *line, *col, window, cx)
             }
             DockEvent::Open(pane) => self.show_viewer(pane.clone(), window, cx),
+            DockEvent::FileMenu(at, path) => {
+                let local = self.work.dock.read(cx).machine().is_none();
+                self.file_menu(*at, path.clone(), None, None, local, cx)
+            }
             DockEvent::Side(side) => self.work.side = *side,
             DockEvent::BringBack(side) => self.bring_side_back(*side, cx),
             DockEvent::DeleteSide(side) => self.delete_side(*side, cx),
@@ -338,6 +360,19 @@ impl Root {
             .or_else(|| s.cwd.clone())
     }
 
+    fn dock_home(&self, space: u64) -> crate::dock::Home {
+        let s = self.state.space(space);
+        let side = matches!(self.screen, Screen::Thread(id)
+            if matches!(self.views.get(&id), Some(View::Structured(_))));
+        crate::dock::Home {
+            computer: s
+                .and_then(|s| s.machine.as_deref())
+                .map(|m| self.machines.name(m)),
+            project: s.map(|s| (s.name.clone(), self.look_of(s))),
+            side,
+        }
+    }
+
     pub(crate) fn machine_of(&self, space: u64) -> Option<String> {
         self.state.space(space).and_then(|s| s.machine.clone())
     }
@@ -353,16 +388,18 @@ impl Root {
             Pane::File { path, .. } => Some(path.clone()),
             _ => None,
         });
-        let want = (folder, machine, self.state.dock.open, viewing);
+        let home = self.dock_home(space);
+        self.work.dock.update(cx, |d, cx| d.set_home(home, cx));
+        let tabs = (self.state.dock.tabs.clone(), self.state.dock.tab);
+        let want = (folder, machine, self.state.dock.open, tabs, viewing);
         if self.work.dock_sync.as_ref() == Some(&want) {
             return;
         }
         self.work.dock_sync = Some(want.clone());
-        let tab = self.state.dock.tab;
-        let (folder, machine, open, viewing) = want;
+        let (folder, machine, open, tabs, viewing) = want;
         self.work
             .dock
-            .update(cx, |d, cx| d.sync(folder, machine, open, tab, viewing, cx));
+            .update(cx, |d, cx| d.sync(folder, machine, open, tabs, viewing, cx));
     }
 
     /// Answers to folder requests, for the dock, the viewer and the Open button.

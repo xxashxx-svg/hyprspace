@@ -6,6 +6,7 @@
 //! called directly for now; each gains a command in proto when the UI first needs it.
 
 mod agent_update;
+mod awake;
 mod background;
 mod backstop;
 pub mod delegate;
@@ -31,6 +32,7 @@ mod shelf;
 mod sidebar_art;
 pub mod skills;
 mod snapshot;
+mod strain;
 pub mod terminal;
 mod update;
 pub mod usage;
@@ -98,6 +100,7 @@ impl Engine {
         let phone = Phone::new(ui_tx.clone(), ptys.clone(), folders.clone(), dir);
         runtime.spawn(tap(said, ui_tx, phone.clone()));
         let terminals = Terminals::new(ptys.clone(), event_tx.clone());
+        strain::watch(event_tx.clone());
         runtime.spawn(serve(
             cmd_rx,
             event_tx,
@@ -605,6 +608,12 @@ async fn serve(
                     // the UI only offers files it saw on disk; a race with a delete is not worth
                     // a message
                     let _ = open::open_file(&path, line, col);
+                });
+            }
+            Command::KeepAwake { on } => awake::set(on),
+            Command::RevealFile { path } => {
+                tokio::task::spawn_blocking(move || {
+                    let _ = open::reveal(&path);
                 });
             }
             Command::Folder(cmd) => folders.handle(cmd, tx.clone()),

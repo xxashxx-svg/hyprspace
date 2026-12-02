@@ -126,6 +126,28 @@ pub fn open_file(path: &Path, line: Option<u32>, col: Option<u32>) -> std::io::R
     launch(files_command(&path))
 }
 
+/// Shows the file selected in Explorer or Finder.
+pub fn reveal(path: &Path) -> std::io::Result<()> {
+    launch(reveal_command(&checked(path)?))
+}
+
+fn reveal_command(path: &Path) -> Command {
+    if cfg!(windows) {
+        let mut cmd = Command::new("explorer");
+        // Explorer wants the quotes after `/select,`, not around the whole argument as Rust puts them
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::raw_arg(
+            &mut cmd,
+            format!("/select,\"{}\"", path.display()),
+        );
+        cmd
+    } else {
+        let mut cmd = Command::new("open");
+        cmd.arg("-R").arg(path);
+        cmd
+    }
+}
+
 /// The system's file manager on `path`: a folder opens, a file opens in its default app.
 fn files_command(path: &Path) -> Command {
     let mut cmd = Command::new(if cfg!(windows) { "explorer" } else { "open" });
@@ -251,6 +273,18 @@ mod tests {
             // an editor that is not installed has no command
             assert!(folder_command(Opener::Cursor, None, dir).is_none());
         }
+    }
+
+    #[test]
+    fn reveal_selects_the_file() {
+        let p = Path::new("/w/my app/a.rs");
+        let cmd = shown(&reveal_command(p));
+        if cfg!(windows) {
+            assert_eq!(cmd, r#"explorer /select,"/w/my app/a.rs""#);
+        } else {
+            assert_eq!(cmd, "open -R /w/my app/a.rs");
+        }
+        assert!(reveal(Path::new("/no/such/file.rs")).is_err());
     }
 
     #[test]

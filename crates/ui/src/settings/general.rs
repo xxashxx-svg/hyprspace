@@ -62,7 +62,7 @@ impl Root {
     }
 
     /// Every snoozed thread, soonest to wake first: its project, when it wakes and how long that
-    /// is, and a button to wake it now. One snoozed until its agent finishes comes last.
+    /// is, and a button to wake it now. One snoozed until its agent finishes or with no end comes last.
     fn snoozed_group(&self, cx: &mut Context<Self>) -> gpui::Div {
         let now = now_ms();
         let mut snoozed: Vec<(&hyprspace_proto::Space, &hyprspace_proto::Thread, Snooze)> = self
@@ -77,7 +77,7 @@ impl Root {
             .collect();
         snoozed.sort_by_key(|(_, _, snooze)| match snooze {
             Snooze::Time { at } => *at,
-            Snooze::Done => u64::MAX,
+            Snooze::Done | Snooze::Forever => u64::MAX,
         });
         let title = match snoozed.len() {
             0 => "Snoozed".to_string(),
@@ -102,6 +102,7 @@ impl Root {
                             left(at, now)
                         ),
                         Snooze::Done => format!("{}, wakes when its agent finishes", space.name),
+                        Snooze::Forever => format!("{}, wakes when you wake it", space.name),
                     };
                     row(
                         t.title.clone(),

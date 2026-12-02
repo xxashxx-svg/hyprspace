@@ -356,7 +356,14 @@ data class Board(
     /** Someone used the computer's keyboard or mouse in the last two minutes. */
     val present: Boolean = false,
     val usage: List<BoardUsage> = emptyList(),
+    val strain: Strain = Strain(),
 )
+
+/** What the computer runs short of right now: memory or disk left in bytes, or CPU use in percent. */
+@Serializable
+data class Strain(val memory: Long? = null, val disk: Long? = null, val cpu: Int? = null) {
+    val any: Boolean get() = memory != null || disk != null || cpu != null
+}
 
 @Serializable
 data class BoardSpace(
