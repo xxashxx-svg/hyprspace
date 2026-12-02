@@ -4,6 +4,16 @@ Release notes for HyprSpace. Written **at ship time** — when you ask to ship, 
 changed since the last release and writes a few user-facing bullets; `deploy.ps1` records them here
 and uses them as the release notes + the in-app "What's new" notification. No per-task bookkeeping.
 
+## 0.24.55 — 2026-12-02
+
+- Tabbed right dock with a home page: open Files, Changes, Automations or a side chat as tabs and close them from the tab
+- Markdown files open rendered, with a switch to their source
+- Right-click a text box for Cut, Copy, Paste and Select All, and Ctrl+Z / Ctrl+Shift+Z undo and redo a word at a time
+- The model menu has a real search box with a cursor
+- GPT-6.2 models, and each Claude model starts on the effort T3 Code recommends
+- File menus add Copy relative path
+- A warning in the sidebar when the computer runs low on memory, disk or CPU
+
 ## 0.24.54 — 2026-11-26
 
 - Sharper text everywhere, with thinner icons to match
