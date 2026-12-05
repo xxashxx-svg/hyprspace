@@ -538,6 +538,7 @@ pub enum DockTab {
     Files,
     Git,
     Automations,
+    Issues,
 }
 
 /// The theme (an id from `hyprspace_theme::THEMES`), which side of it to show, and the font

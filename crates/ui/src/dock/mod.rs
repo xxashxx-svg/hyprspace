@@ -8,6 +8,7 @@ mod automations;
 mod files;
 mod git;
 mod home;
+mod issues;
 pub(crate) mod kinds;
 mod tabs;
 
@@ -26,6 +27,7 @@ use crate::zoom::px;
 use files::Tree;
 use git::GitTab;
 pub use home::Home;
+use issues::IssuesTab;
 
 pub enum DockEvent {
     /// A file or a diff for the viewer.
@@ -45,9 +47,12 @@ pub enum DockEvent {
     EditAutomation(u64),
     /// Open a thread: the one an automation just sent to.
     GoTo(u64),
+    /// Start a new thread about an issue.
+    IssueThread(hyprspace_proto::git::Issue),
 }
 
 pub use automations::Automation;
+pub use issues::prompt as issue_prompt;
 
 /// A side chat of the thread on screen, drawn by its own view.
 #[derive(Clone)]
@@ -68,6 +73,7 @@ pub struct Dock {
     focus: FocusHandle,
     tree: Tree,
     git: GitTab,
+    issues: IssuesTab,
     sides: Vec<Side>,
     side: Option<u64>,
     /// The thread the side chats belong to isn't working, so one can be brought back.
@@ -104,6 +110,7 @@ impl Dock {
             focus: cx.focus_handle(),
             tree: Tree::default(),
             git: GitTab::new(cx),
+            issues: IssuesTab::new(cx),
             sides: Vec::new(),
             side: None,
             idle: false,
@@ -138,6 +145,7 @@ impl Dock {
         if moved {
             self.tree.reset();
             self.git.reset(cx);
+            self.issues.reset();
         }
         if open && (moved || opened) {
             if let Some(f) = self.folder.clone() {
@@ -145,6 +153,7 @@ impl Dock {
             }
             self.refresh_git();
         }
+        self.want_issues();
         cx.notify();
     }
 
@@ -200,6 +209,19 @@ impl Dock {
             FolderEvent::GitDone { cwd, result } if Some(cwd) == self.folder.as_ref() => {
                 self.git.done(result.clone(), cx);
             }
+            FolderEvent::Issues {
+                cwd,
+                closed,
+                result,
+            } if Some(cwd) == self.folder.as_ref() => self.issues_listed(*closed, result),
+            FolderEvent::Issue {
+                cwd,
+                number,
+                result,
+            } if Some(cwd) == self.folder.as_ref() => self.issue_read(*number, result),
+            FolderEvent::IssueDone { cwd, result } if Some(cwd) == self.folder.as_ref() => {
+                self.issue_done(result, cx);
+            }
             _ => return,
         }
         cx.notify();
@@ -220,6 +242,7 @@ impl Dock {
             cx.emit(DockEvent::Side(None));
         }
         cx.emit(DockEvent::Tabs(self.tabs.clone(), self.tab));
+        self.want_issues();
         cx.notify();
     }
 
@@ -293,6 +316,7 @@ impl Render for Dock {
             (None, ..) => empty("No folder yet. Open a project, or start a thread in a folder."),
             (Some(_), Some(DockTab::Files | DockTab::Automations), _) => self.files(cx),
             (Some(_), Some(DockTab::Git), _) => self.git_tab(window, cx),
+            (Some(_), Some(DockTab::Issues), _) => self.issues_tab(window, cx),
         };
         div()
             .size_full()

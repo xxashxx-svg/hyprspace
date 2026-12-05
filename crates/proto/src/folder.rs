@@ -6,7 +6,9 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::git::{BranchInfo, FileChange, PullRequest, Worktree, WorktreeAction};
+use crate::git::{
+    BranchInfo, FileChange, Issue, IssueDetail, PullRequest, Worktree, WorktreeAction,
+};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase")]
@@ -90,6 +92,28 @@ pub enum FolderCommand {
     /// `PullRequests`, empty when gh is missing or the repo isn't on GitHub.
     PullRequests {
         cwd: PathBuf,
+    },
+    /// The open or closed issues of the repo holding `cwd`, through `gh`. Answered with `Issues`.
+    Issues {
+        cwd: PathBuf,
+        closed: bool,
+    },
+    /// One issue's text and comments. Answered with `Issue`.
+    Issue {
+        cwd: PathBuf,
+        number: u64,
+    },
+    /// Open an issue. Answered with `IssueDone`.
+    CreateIssue {
+        cwd: PathBuf,
+        title: String,
+        body: String,
+    },
+    /// Close or reopen an issue. Answered with `IssueDone`.
+    SetIssue {
+        cwd: PathBuf,
+        number: u64,
+        open: bool,
     },
     /// What a scheduled task's watch looks for in the repo holding `cwd`, through `gh`. Answered
     /// with `Happened`, newest first.
@@ -201,6 +225,21 @@ pub enum FolderEvent {
         cwd: PathBuf,
         when: crate::schedule::When,
         items: Vec<crate::schedule::Happening>,
+    },
+    Issues {
+        cwd: PathBuf,
+        closed: bool,
+        result: Result<Vec<Issue>, String>,
+    },
+    Issue {
+        cwd: PathBuf,
+        number: u64,
+        result: Result<IssueDetail, String>,
+    },
+    /// An issue was opened, closed or reopened: a line for the UI, or gh's reason.
+    IssueDone {
+        cwd: PathBuf,
+        result: Result<String, String>,
     },
     Openers {
         openers: Vec<Opener>,

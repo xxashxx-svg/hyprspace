@@ -90,6 +90,9 @@ impl Dock {
         if self.on_thread {
             out.push(('A', Choice::Tab(DockTab::Automations)));
         }
+        if self.machine.is_none() {
+            out.push(('I', Choice::Tab(DockTab::Issues)));
+        }
         if self.home.side {
             out.push(('S', Choice::Side));
         }

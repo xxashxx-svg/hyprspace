@@ -47,6 +47,7 @@ struct Known {
     chips: HashMap<(Agent, PathBuf), (u64, Chips)>,
     files: HashMap<PathBuf, (Instant, Vec<String>)>,
     prs: HashMap<PathBuf, (Instant, Vec<Item>)>,
+    issues: HashMap<PathBuf, Vec<Item>>,
     skills: HashMap<PathBuf, (Instant, Vec<SkillItem>)>,
     asked: HashMap<(PathBuf, bool), Instant>,
     threads: Vec<Item>,
@@ -90,6 +91,18 @@ pub fn set_prs(cwd: PathBuf, prs: &[hyprspace_proto::git::PullRequest], cx: &mut
     cx.default_global::<Known>()
         .prs
         .insert(cwd, (Instant::now(), items));
+}
+
+pub fn set_issues(cwd: PathBuf, issues: &[hyprspace_proto::git::Issue], cx: &mut App) {
+    let items = issues
+        .iter()
+        .map(|i| Item {
+            label: format!("#{} {}", i.number, i.title),
+            detail: "issue".into(),
+            insert: format!("{} ", i.url),
+        })
+        .collect();
+    cx.default_global::<Known>().issues.insert(cwd, items);
 }
 
 pub fn set_files(cwd: PathBuf, files: Vec<String>, cx: &mut App) {
@@ -293,7 +306,7 @@ fn path(q: &str) -> bool {
     q.contains(['/', '\\'])
 }
 
-/// The repo's pull requests for a `#`, newest first, asked of `gh` when the list is stale.
+/// The repo's pull requests and open issues for a `#`, asked of `gh` when the list is stale.
 fn prs(
     word: &str,
     range: Range<usize>,
@@ -321,16 +334,21 @@ fn prs(
         client.send(Command::Folder(FolderCommand::PullRequests {
             cwd: cwd.to_path_buf(),
         }));
+        client.send(Command::Folder(FolderCommand::Issues {
+            cwd: cwd.to_path_buf(),
+            closed: false,
+        }));
     }
-    let all = known
+    let prs = known
         .prs
         .get(cwd)
         .map(|(_, p)| p.clone())
         .unwrap_or_default();
+    let issues = known.issues.get(cwd).cloned().unwrap_or_default();
     let items = if q.is_empty() {
-        all.into_iter().take(SHOWN).collect()
+        both(prs, issues)
     } else {
-        rank(&all, q)
+        rank(&[prs, issues].concat(), q)
     };
     (!items.is_empty()).then_some(Open {
         kind: Kind::Pr,
@@ -506,6 +524,15 @@ fn insert(agent: Agent, c: &CommandInfo) -> String {
 
 /// Names that start with the query first, then ones with a word that does, then any that hold
 /// it, then ones that hold its letters in order, then descriptions that hold it.
+/// What a bare `#` lists: pull requests first, leaving issues up to half the rows.
+fn both(prs: Vec<Item>, issues: Vec<Item>) -> Vec<Item> {
+    let kept = SHOWN - issues.len().min(SHOWN / 2);
+    let mut out: Vec<Item> = prs.into_iter().take(kept).collect();
+    let room = SHOWN - out.len();
+    out.extend(issues.into_iter().take(room));
+    out
+}
+
 fn rank(all: &[Item], query: &str) -> Vec<Item> {
     let q = query.to_lowercase();
     let mut scored: Vec<(u8, usize, &Item)> = all
@@ -633,7 +660,7 @@ pub fn render(
                         "Files and threads"
                     }
                     Kind::File => "Files",
-                    Kind::Pr => "Pull requests",
+                    Kind::Pr => "Pull requests and issues",
                 }),
         )
         .children(rows)
@@ -650,6 +677,21 @@ mod tests {
             detail: detail.into(),
             insert: format!("/{label} "),
         }
+    }
+
+    #[test]
+    fn a_bare_hash_leaves_room_for_issues() {
+        let some = |n: usize, what: &str| -> Vec<Item> {
+            (0..n).map(|i| item(&format!("{what}{i}"), what)).collect()
+        };
+        let count = |all: &[Item], what: &str| all.iter().filter(|i| i.detail == what).count();
+        let full = both(some(20, "pr"), some(20, "issue"));
+        assert_eq!((count(&full, "pr"), count(&full, "issue")), (4, 4));
+        let few = both(some(20, "pr"), some(1, "issue"));
+        assert_eq!((count(&few, "pr"), count(&few, "issue")), (7, 1));
+        let none = both(some(2, "pr"), some(20, "issue"));
+        assert_eq!((count(&none, "pr"), count(&none, "issue")), (2, 6));
+        assert_eq!(none[0].label, "pr0");
     }
 
     #[test]

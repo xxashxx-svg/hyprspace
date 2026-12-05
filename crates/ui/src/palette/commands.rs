@@ -31,6 +31,7 @@ pub enum Cmd {
     ZoomOut,
     ZoomReset,
     GitPanel,
+    Issues,
     Scheme(Scheme),
     Theme(&'static str),
     OpenIn(Opener),
@@ -147,6 +148,12 @@ impl Root {
             "Open the git panel",
             Glyph::Icon("git-branch"),
             Cmd::GitPanel,
+        ));
+        out.push(Item::new(
+            "View",
+            "Open issues",
+            Glyph::Icon("circle-dot"),
+            Cmd::Issues,
         ));
         out.push(if dark {
             Item::new(
@@ -447,6 +454,11 @@ impl Root {
             Cmd::GitPanel => {
                 self.state.dock.open = true;
                 self.state.dock.show(DockTab::Git);
+                self.save();
+            }
+            Cmd::Issues => {
+                self.state.dock.open = true;
+                self.state.dock.show(DockTab::Issues);
                 self.save();
             }
             Cmd::Scheme(scheme) => {
