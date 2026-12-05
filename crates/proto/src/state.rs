@@ -501,8 +501,25 @@ pub enum ThreadKind {
 pub struct DockPrefs {
     pub open: bool,
     pub width: f32,
+    #[serde(deserialize_with = "known_tab")]
     pub tab: Option<DockTab>,
+    #[serde(deserialize_with = "known_tabs")]
     pub tabs: Vec<DockTab>,
+}
+
+// A newer build can save a tab this one has no name for. Failing on it would fail the whole
+// state file, and the app would start from nothing.
+fn known_tab<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<DockTab>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(serde_json::from_value(v).ok().flatten())
+}
+
+fn known_tabs<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<DockTab>, D::Error> {
+    let all = Vec::<serde_json::Value>::deserialize(d)?;
+    Ok(all
+        .into_iter()
+        .filter_map(|v| serde_json::from_value(v).ok())
+        .collect())
 }
 
 impl Default for DockPrefs {
@@ -1034,6 +1051,19 @@ mod tests {
         let json = r#"{"spaces":[{"id":1,"name":"a","grid":{"panes":[{"type":"thread","id":2}],"layouts":{"2":"cols"}}}]}"#;
         let s: AppState = serde_json::from_str(json).unwrap();
         assert_eq!(s.spaces[0].name, "a");
+    }
+
+    #[test]
+    fn a_tab_from_a_newer_build_is_left_out() {
+        let json =
+            r#"{"dock":{"open":true,"tab":"whiteboard","tabs":["files","whiteboard","git"]}}"#;
+        let s: AppState = serde_json::from_str(json).unwrap();
+        assert!(s.dock.open);
+        assert_eq!(s.dock.tabs, [DockTab::Files, DockTab::Git]);
+        assert_eq!(s.dock.tab, None);
+        let json = r#"{"dock":{"tab":"git","tabs":["git"]}}"#;
+        let s: AppState = serde_json::from_str(json).unwrap();
+        assert_eq!(s.dock.front(), Some(DockTab::Git));
     }
 
     #[test]
