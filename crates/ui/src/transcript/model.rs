@@ -190,6 +190,9 @@ pub struct Transcript {
     failed: bool,
     /// When each call seen live started, and how long it took once it ended.
     times: HashMap<String, (Instant, Option<Duration>)>,
+    /// Where the newest call or subagent with each id sits in `items`, for the first `indexed`.
+    index: HashMap<String, usize>,
+    indexed: usize,
 }
 
 impl Transcript {
@@ -357,6 +360,7 @@ impl Transcript {
 
     pub fn cut(&mut self, ix: usize) {
         self.items.truncate(ix);
+        self.indexed = 0;
         self.run = None;
         self.last = None;
         self.failed = false;
@@ -680,6 +684,7 @@ impl Transcript {
                 else {
                     return;
                 };
+                self.indexed = 0;
                 self.settle();
                 self.prompt_at(&Prompt { text, images }, at);
             }
@@ -710,11 +715,31 @@ impl Transcript {
         }
     }
 
+    // a long thread holds thousands of calls, and every new one would scan them all for its id
+    fn find(&mut self, id: &str) -> Option<usize> {
+        if self.indexed == 0 || self.indexed > self.items.len() {
+            self.index.clear();
+            self.indexed = 0;
+        }
+        for (ix, item) in self.items.iter().enumerate().skip(self.indexed) {
+            if let Item::Tool { id, .. } | Item::Agent(Subagent { id, .. }) = item {
+                self.index.insert(id.clone(), ix);
+            }
+        }
+        self.indexed = self.items.len();
+        self.index.get(id).copied()
+    }
+
     fn agent(&mut self, id: &str) -> Option<&mut Subagent> {
-        self.items.iter_mut().rev().find_map(|i| match i {
-            Item::Agent(a) if a.id == id => Some(a),
+        let is = |i: &Item| matches!(i, Item::Agent(a) if a.id == id);
+        let mut ix = self.find(id)?;
+        if !is(&self.items[ix]) {
+            ix = self.items.iter().rposition(is)?;
+        }
+        match &mut self.items[ix] {
+            Item::Agent(a) => Some(a),
             _ => None,
-        })
+        }
     }
 
     // an approval left open when its run or session ended can't be answered any more
@@ -732,10 +757,12 @@ impl Transcript {
     }
 
     fn tool(&mut self, id: &str) -> Option<&mut Item> {
-        self.items
-            .iter_mut()
-            .rev()
-            .find(|i| matches!(i, Item::Tool { id: t, .. } if t == id))
+        let is = |i: &Item| matches!(i, Item::Tool { id: t, .. } if t == id);
+        let mut ix = self.find(id)?;
+        if !is(&self.items[ix]) {
+            ix = self.items.iter().rposition(is)?;
+        }
+        self.items.get_mut(ix)
     }
 
     /// Parses any reply text that changed since the last paint.
@@ -1322,38 +1349,58 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "a measurement: cargo test --release -p hyprspace-ui perf_ -- --ignored --nocapture"]
-    fn perf_opening_a_long_thread() {
-        let reply = "Here is what changed, with `code` and **bold**.\n\n- a\n- b\n".repeat(8);
-        let t = std::time::Instant::now();
-        let mut m = Transcript::default();
-        for i in 0..1_000 {
-            m.prompt(&Prompt::text(format!("prompt {i}")));
-            m.apply(RunEvent::Tool {
-                id: format!("t{i}"),
-                tool: Tool::Read {
-                    path: "src/a.rs".into(),
-                },
-            });
-            m.apply(RunEvent::ToolDone {
-                id: format!("t{i}"),
-                ok: true,
-                output: "ok".into(),
-                images: Vec::new(),
-            });
-            m.apply(text(&reply));
-            m.apply(RunEvent::Finished {
-                status: RunStatus::Done,
-                ms: 10,
-                text: String::new(),
-                error: None,
-            });
-        }
-        let replay = t.elapsed();
-        let t = std::time::Instant::now();
-        m.parse(None);
-        let parsed = t.elapsed();
-        eprintln!("thread: {replay:?} to replay 1,000 runs, {parsed:?} to parse their replies");
-        assert!(replay + parsed < std::time::Duration::from_millis(250));
+    fn calls_are_found_by_id_after_the_list_shrinks() {
+        let call = |id: &str| RunEvent::Tool {
+            id: id.into(),
+            tool: Tool::Command {
+                command: "ls".into(),
+            },
+        };
+        let done = |id: &str| RunEvent::ToolDone {
+            id: id.into(),
+            ok: true,
+            output: "out".into(),
+            images: Vec::new(),
+        };
+        let ended = |t: &Transcript, id: &str| {
+            t.items
+                .iter()
+                .filter(|i| matches!(i, Item::Tool { id: have, done: Some(_), .. } if have == id))
+                .count()
+        };
+        let mut t = Transcript::default();
+        t.prompt(&Prompt::text("one"));
+        t.apply(call("a"));
+        t.apply(call("b"));
+        t.apply(done("a"));
+        assert_eq!((ended(&t, "a"), ended(&t, "b")), (1, 0));
+
+        // "b" is cut away: its end finds nothing, and a new "b" is a new call
+        t.cut(2);
+        t.apply(done("b"));
+        assert_eq!(t.items.len(), 2);
+        t.prompt(&Prompt::text("two"));
+        t.apply(call("c"));
+        t.apply(call("b"));
+        t.apply(done("b"));
+        t.apply(done("c"));
+        assert_eq!((ended(&t, "b"), ended(&t, "c")), (1, 1));
+        assert_eq!(t.items.len(), 5);
+
+        // a subagent that reuses a call's id leaves that call findable
+        t.apply(call("d"));
+        t.apply(spawn("d"));
+        t.apply(RunEvent::ToolOutput {
+            id: "d".into(),
+            text: "live".into(),
+        });
+        assert!(
+            t.items
+                .iter()
+                .any(|i| matches!(i, Item::Tool { id, live, .. } if id == "d" && live == "live"))
+        );
+        t.apply(done("d"));
+        assert_eq!(agent(&t, "d"), AgentState::Done);
+        assert_eq!(ended(&t, "d"), 0);
     }
 }

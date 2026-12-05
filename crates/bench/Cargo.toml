@@ -1,0 +1,20 @@
+[package]
+name = "hyprspace-bench"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Times the app's hot paths on generated input (docs/operations/development.md, Measuring). A
+# plain binary, not `cargo bench`, so it runs on stable and prints one table to compare between
+# two builds.
+[dependencies]
+hyprspace-proto.workspace = true
+hyprspace-harness.workspace = true
+hyprspace-engine.workspace = true
+hyprspace-syntax.workspace = true
+hyprspace-ui.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
