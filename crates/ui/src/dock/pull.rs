@@ -31,6 +31,7 @@ pub struct Pull {
     pr: Option<PullRequest>,
     /// Linked by hand, so it can be unlinked.
     linked: bool,
+    known: bool,
     detail: Option<(u64, PrDetail)>,
     /// The pull request and checks state `detail` was last asked for.
     asked: Option<(u64, Checks)>,
@@ -148,6 +149,7 @@ impl Pull {
         Self {
             pr: None,
             linked: false,
+            known: false,
             detail: None,
             asked: None,
             checks_open: false,
@@ -171,6 +173,7 @@ impl Pull {
     pub fn reset(&mut self) {
         self.pr = None;
         self.linked = false;
+        self.known = false;
         self.detail = None;
         self.asked = None;
         self.checks_open = false;
@@ -184,10 +187,17 @@ impl Pull {
 
 impl Dock {
     /// The pull request of the thread on screen, and whether it was linked by hand.
-    pub fn set_pr(&mut self, pr: Option<PullRequest>, linked: bool, cx: &mut Context<Self>) {
-        if self.pull.pr == pr && self.pull.linked == linked {
+    pub fn set_pr(
+        &mut self,
+        pr: Option<PullRequest>,
+        linked: bool,
+        known: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self.pull.pr == pr && self.pull.linked == linked && self.pull.known == known {
             return;
         }
+        self.pull.known = known;
         if self.pull.pr.as_ref().map(|p| p.number) != pr.as_ref().map(|p| p.number) {
             self.pull.detail = None;
             self.pull.checks_open = false;
@@ -771,6 +781,21 @@ impl Dock {
             }
             (None, Mode::Form) => body = body.child(self.form(cx)),
             (None, Mode::Link) => body = body.child(self.link_row(cx)),
+            (None, _) if !self.pull.known => {
+                body = body.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .child(icon("git-pull-request", 13., colors::text3()))
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(colors::text3())
+                                .child("Looking for a pull request"),
+                        ),
+                );
+            }
             (None, _) => {
                 body = body.child(
                     div()

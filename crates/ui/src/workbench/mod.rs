@@ -396,12 +396,18 @@ impl Root {
         let home = self.dock_home(space);
         self.work.dock.update(cx, |d, cx| d.set_home(home, cx));
         let on_screen = match self.screen {
-            Screen::Thread(id) => self.state.thread(id).map(|(_, t)| t),
+            Screen::Thread(id) => self.state.thread(id),
             _ => None,
         };
-        let pr = on_screen.and_then(|t| self.pr_of(t)).cloned();
-        let linked = on_screen.is_some_and(|t| t.pr.is_some());
-        self.work.dock.update(cx, |d, cx| d.set_pr(pr, linked, cx));
+        let pr = on_screen.and_then(|(_, t)| self.pr_of(t)).cloned();
+        let linked = on_screen.is_some_and(|(_, t)| t.pr.is_some());
+        let here = on_screen
+            .filter(|(s, _)| s.machine.is_none())
+            .map(|(_, t)| t.clone());
+        let known = here.is_none_or(|t| self.prs_known(&t));
+        self.work
+            .dock
+            .update(cx, |d, cx| d.set_pr(pr, linked, known, cx));
         let tabs = (self.state.dock.tabs.clone(), self.state.dock.tab);
         let want = (folder, machine, self.state.dock.open, tabs, viewing);
         if self.work.dock_sync.as_ref() == Some(&want) {

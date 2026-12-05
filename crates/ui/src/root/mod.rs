@@ -225,6 +225,7 @@ pub struct Root {
     /// Each repo's pull requests as `gh` last listed them, and the threads seen with one open.
     pub(crate) prs: HashMap<std::path::PathBuf, Vec<hyprspace_proto::git::PullRequest>>,
     pub(crate) pr_open: HashSet<u64>,
+    pub(crate) pr_asked: HashSet<PathBuf>,
     /// Scheduled runs waiting on their worktree, by the request that asked for it.
     pub(crate) scheduled_starts: HashMap<u64, (u64, Start)>,
     /// The last task run by hand from Settings, a count of such runs, and what came of it.
@@ -521,6 +522,7 @@ impl Root {
             servers: HashMap::new(),
             prs: HashMap::new(),
             pr_open: HashSet::new(),
+            pr_asked: HashSet::new(),
             scheduled_starts: HashMap::new(),
             ran: None,
             made: None,

@@ -32,6 +32,22 @@ impl Root {
         }
     }
 
+    /// Whether the thread's repo has answered a poll yet. Asks once when it hasn't, so a
+    /// thread whose branch turned up after the last poll doesn't wait for the next one.
+    pub(crate) fn prs_known(&mut self, t: &Thread) -> bool {
+        let Some(repo) = self.pr_repo(t) else {
+            return true;
+        };
+        if self.prs.contains_key(&repo) {
+            return true;
+        }
+        if self.pr_asked.insert(repo.clone()) {
+            self.client
+                .send(Command::Folder(FolderCommand::PullRequests { cwd: repo }));
+        }
+        false
+    }
+
     pub(crate) fn poll_prs(&mut self) {
         let mut repos: Vec<PathBuf> = Vec::new();
         for s in self.state.spaces.iter().filter(|s| s.machine.is_none()) {
