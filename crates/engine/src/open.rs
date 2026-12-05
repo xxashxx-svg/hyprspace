@@ -132,16 +132,18 @@ pub fn reveal(path: &Path) -> std::io::Result<()> {
 }
 
 fn reveal_command(path: &Path) -> Command {
-    if cfg!(windows) {
+    #[cfg(windows)]
+    {
         let mut cmd = Command::new("explorer");
         // Explorer wants the quotes after `/select,`, not around the whole argument as Rust puts them
-        #[cfg(windows)]
         std::os::windows::process::CommandExt::raw_arg(
             &mut cmd,
             format!("/select,\"{}\"", path.display()),
         );
         cmd
-    } else {
+    }
+    #[cfg(not(windows))]
+    {
         let mut cmd = Command::new("open");
         cmd.arg("-R").arg(path);
         cmd
