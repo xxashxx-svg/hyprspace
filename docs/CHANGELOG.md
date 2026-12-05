@@ -4,6 +4,13 @@ Release notes for HyprSpace. Written **at ship time** — when you ask to ship, 
 changed since the last release and writes a few user-facing bullets; `deploy.ps1` records them here
 and uses them as the release notes + the in-app "What's new" notification. No per-task bookkeeping.
 
+## 0.24.56 — 2026-12-05
+
+- Reply to a response from a button under it, with a strip over the reply box that stays with the draft
+- Runs that were going when HyprSpace updated or quit pick up after the restart
+- The sidebar shows Waiting while a finished run's background work still runs
+- Draw on images in a draft: pen, arrow, text and eraser, with undo
+
 ## 0.24.55 — 2026-12-02
 
 - Tabbed right dock with a home page: open Files, Changes, Automations or a side chat as tabs and close them from the tab
