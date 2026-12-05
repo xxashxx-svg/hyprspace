@@ -1,6 +1,6 @@
 use gpui::{
-    AnyElement, ClickEvent, Context, FontWeight, IntoElement, KeyDownEvent, MouseButton, div,
-    prelude::*,
+    AnyElement, ClickEvent, Context, FontWeight, IntoElement, KeyDownEvent, MouseButton, Window,
+    div, prelude::*,
 };
 use hyprspace_proto::state::DockTab;
 
@@ -86,6 +86,7 @@ impl Dock {
         let mut out = vec![
             ('F', Choice::Tab(DockTab::Files)),
             ('C', Choice::Tab(DockTab::Git)),
+            ('/', Choice::Tab(DockTab::Search)),
         ];
         if self.on_thread {
             out.push(('A', Choice::Tab(DockTab::Automations)));
@@ -96,9 +97,14 @@ impl Dock {
         out
     }
 
-    fn choose(&mut self, c: &Choice, cx: &mut Context<Self>) {
+    fn choose(&mut self, c: &Choice, window: &mut Window, cx: &mut Context<Self>) {
         match c {
-            Choice::Tab(t) => self.set_tab(Some(*t), cx),
+            Choice::Tab(t) => {
+                self.set_tab(Some(*t), cx);
+                if *t == DockTab::Search {
+                    self.focus_search(window, cx);
+                }
+            }
             Choice::Side => cx.emit(DockEvent::SideChat),
         }
     }
@@ -137,7 +143,9 @@ impl Dock {
                 .cursor_pointer()
                 .hover(|s| s.bg(colors::ink(0.05)))
                 .child(cap(key))
-                .on_click(cx.listener(move |d, _: &ClickEvent, _, cx| d.choose(&c, cx)))
+                .on_click(
+                    cx.listener(move |d, _: &ClickEvent, window, cx| d.choose(&c, window, cx)),
+                )
         });
         div()
             .id("dock-home")
@@ -146,14 +154,14 @@ impl Dock {
                 MouseButton::Left,
                 cx.listener(|d, _, window, cx| window.focus(&d.focus, cx)),
             )
-            .on_key_down(cx.listener(|d, e: &KeyDownEvent, _, cx| {
+            .on_key_down(cx.listener(|d, e: &KeyDownEvent, window, cx| {
                 if e.keystroke.modifiers.modified() {
                     return;
                 }
                 let key = e.keystroke.key.to_ascii_uppercase();
                 if let Some((_, c)) = d.choices().into_iter().find(|(k, _)| key == k.to_string()) {
                     cx.stop_propagation();
-                    d.choose(&c, cx);
+                    d.choose(&c, window, cx);
                 }
             }))
             .size_full()

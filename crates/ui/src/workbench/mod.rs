@@ -34,6 +34,7 @@ actions!(
     hyprspace,
     [
         ToggleDock,
+        SearchFiles,
         ToggleSidebar,
         ToggleTerminal,
         ZoomIn,
@@ -45,6 +46,7 @@ actions!(
 pub fn bind_keys(cx: &mut gpui::App) {
     cx.bind_keys([
         KeyBinding::new("secondary-shift-g", ToggleDock, None),
+        KeyBinding::new("secondary-shift-f", SearchFiles, None),
         KeyBinding::new("secondary-shift-b", ToggleSidebar, None),
         KeyBinding::new("ctrl-`", ToggleTerminal, None),
         KeyBinding::new("secondary-=", ZoomIn, None),
@@ -287,6 +289,23 @@ impl Root {
         self.apply_theme(window);
     }
 
+    pub(crate) fn search_files(
+        &mut self,
+        _: &SearchFiles,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.state.dock.open = true;
+        self.state
+            .dock
+            .show(hyprspace_proto::state::DockTab::Search);
+        self.work
+            .dock
+            .update(cx, |d, cx| d.focus_search(window, cx));
+        self.save();
+        cx.notify();
+    }
+
     pub(crate) fn toggle_dock(
         &mut self,
         _: &ToggleDock,
@@ -429,7 +448,10 @@ impl Root {
         }
         if matches!(
             e,
-            FolderEvent::Dir { .. } | FolderEvent::Git { .. } | FolderEvent::GitDone { .. }
+            FolderEvent::Dir { .. }
+                | FolderEvent::Git { .. }
+                | FolderEvent::GitDone { .. }
+                | FolderEvent::Found { .. }
         ) && self.work.dock.read(cx).machine() == peer
         {
             self.work.dock.update(cx, |d, cx| d.event(&e, cx));
@@ -518,7 +540,10 @@ impl Root {
         }
         if matches!(
             e,
-            FolderEvent::Dir { .. } | FolderEvent::Git { .. } | FolderEvent::GitDone { .. }
+            FolderEvent::Dir { .. }
+                | FolderEvent::Git { .. }
+                | FolderEvent::GitDone { .. }
+                | FolderEvent::Found { .. }
         ) && self.work.dock.read(cx).machine().is_none()
         {
             self.work.dock.update(cx, |d, cx| d.event(&e, cx));

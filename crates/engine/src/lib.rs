@@ -26,6 +26,7 @@ pub mod pty;
 mod requests;
 mod resources;
 mod running;
+mod search;
 mod servers;
 pub mod sessions;
 mod shelf;

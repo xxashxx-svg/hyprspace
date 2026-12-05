@@ -16,6 +16,14 @@ open-in all ride `Command::Folder` / `Event::Folder`, each answer naming the pat
   The timed reads that remain (the dock every 30 seconds, the sidebar every minute and every 10
   minutes) only catch what a watcher misses, such as a worktree's branch, which lives in the main
   repo's `.git`.
+- **The dock hears only the answers the root names.** `Root::folder_event` and its twin for
+  another computer pass a short list of events on to the dock. A new answer the dock should draw
+  goes on both lists, or its tab waits forever.
+- **Search in files** (`engine/src/search.rs`) reads the files git knows or would add, skipping
+  binaries and files over 1 MB, and stops at 1000 lines. Lowercase words match any case and a
+  capital makes the search exact. The engine notes the newest search's id as the command arrives,
+  and a scan that isn't the newest ends without an answer, so typing never queues scans. A host on
+  a build without search never answers; the tab says so after 15 seconds.
 - **Opening things outside the app** (`engine/src/open.rs`): VS Code or Cursor with
   `--goto file:line:col`, Explorer or Finder for folders, and with a file selected for a file's
   right-click menu. Only paths that exist reach a launcher.

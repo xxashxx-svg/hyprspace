@@ -91,6 +91,13 @@ pub enum FolderCommand {
     PullRequests {
         cwd: PathBuf,
     },
+    /// Every line under `cwd` holding `query`. Lowercase matches any case; a capital makes it
+    /// exact. A search with another `id` ends this one. Answered with `Found`, unless it was ended.
+    Search {
+        cwd: PathBuf,
+        query: String,
+        id: u64,
+    },
     /// What a scheduled task's watch looks for in the repo holding `cwd`, through `gh`. Answered
     /// with `Happened`, newest first.
     Happened {
@@ -202,6 +209,13 @@ pub enum FolderEvent {
         when: crate::schedule::When,
         items: Vec<crate::schedule::Happening>,
     },
+    /// `more` when the search stopped at its limit.
+    Found {
+        cwd: PathBuf,
+        id: u64,
+        hits: Vec<Hit>,
+        more: bool,
+    },
     Openers {
         openers: Vec<Opener>,
     },
@@ -279,6 +293,18 @@ impl Opener {
             Opener::Files => "Explorer",
         }
     }
+}
+
+/// One line a search found. `text` is the line without its indent, cut around the match when it
+/// is long; `start` and `len` are the match's bytes in it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Hit {
+    pub path: String,
+    pub line: u32,
+    pub text: String,
+    pub start: u32,
+    pub len: u32,
 }
 
 #[cfg(test)]

@@ -12,6 +12,7 @@ pub(super) fn label(tab: DockTab) -> (&'static str, &'static str) {
         DockTab::Files => ("folder-tree", "Files"),
         DockTab::Git => ("file-diff", "Changes"),
         DockTab::Automations => ("clock", "Automations"),
+        DockTab::Search => ("search", "Search"),
     }
 }
 
