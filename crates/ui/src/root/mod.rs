@@ -99,6 +99,8 @@ pub enum Action {
     CopyConversation(u64),
     Switch(u64),
     Worktree(u64, hyprspace_proto::git::WorktreeAction),
+    /// Opens the thread with the dock on its branch's pull request.
+    PullRequest(u64),
     /// Opens the space's icon picker where the menu was.
     ProjectIcon(u64),
     RegenerateTitle(u64),

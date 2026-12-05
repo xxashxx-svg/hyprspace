@@ -6,7 +6,9 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::git::{BranchInfo, FileChange, PullRequest, Worktree, WorktreeAction};
+use crate::git::{
+    BranchInfo, FileChange, PrAction, PrDefaults, PrDetail, PullRequest, Worktree, WorktreeAction,
+};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase")]
@@ -90,6 +92,31 @@ pub enum FolderCommand {
     /// `PullRequests`, empty when gh is missing or the repo isn't on GitHub.
     PullRequests {
         cwd: PathBuf,
+    },
+    /// What a new pull request for the branch `cwd` is on would start with. Answered with
+    /// `PrDefaults`.
+    PrDefaults {
+        cwd: PathBuf,
+    },
+    /// Push the branch `cwd` is on and open a pull request for it. Answered with `PrDone`.
+    CreatePr {
+        cwd: PathBuf,
+        title: String,
+        body: String,
+        base: String,
+        draft: bool,
+    },
+    /// One pull request's checks and the ways it can merge. Answered with `PrDetail`.
+    PrDetail {
+        cwd: PathBuf,
+        number: u64,
+    },
+    /// Merge a pull request, mark it ready, or run its failed checks again. Answered with
+    /// `PrDone`.
+    Pr {
+        cwd: PathBuf,
+        number: u64,
+        action: PrAction,
     },
     /// What a scheduled task's watch looks for in the repo holding `cwd`, through `gh`. Answered
     /// with `Happened`, newest first.
@@ -196,6 +223,20 @@ pub enum FolderEvent {
     PullRequests {
         cwd: PathBuf,
         prs: Vec<PullRequest>,
+    },
+    PrDefaults {
+        cwd: PathBuf,
+        result: Result<PrDefaults, String>,
+    },
+    PrDetail {
+        cwd: PathBuf,
+        number: u64,
+        detail: PrDetail,
+    },
+    /// A pull request was made or changed: a line for the UI, or the reason it wasn't.
+    PrDone {
+        cwd: PathBuf,
+        result: Result<String, String>,
     },
     Happened {
         cwd: PathBuf,

@@ -444,7 +444,17 @@ data class Pr(
     val url: String = "",
     val state: PrState = PrState.Open,
     val checks: Checks = Checks.None,
+    val review: Review = Review.None,
+    val base: String = "",
 )
+
+@Serializable
+enum class Review {
+    @SerialName("none") None,
+    @SerialName("required") Required,
+    @SerialName("approved") Approved,
+    @SerialName("changesRequested") ChangesRequested,
+}
 
 @Serializable
 enum class PrState {

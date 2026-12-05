@@ -465,11 +465,13 @@ impl Dock {
         } else {
             idle_button("git-commit-push", "Commit and push".into())
         };
+        let pull = self.pull_section(&s.branch.branch, window, cx);
         div()
             .size_full()
             .flex()
             .flex_col()
             .child(self.branch_row(&s, cx))
+            .children(pull)
             // nothing changed: the note below says so
             .when(n > 0, |d| {
                 d.child(

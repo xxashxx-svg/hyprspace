@@ -355,6 +355,9 @@ pub struct Thread {
     /// The next launch picks the run back up. A crash leaves none.
     #[serde(alias = "updating", skip_serializing_if = "Option::is_none")]
     pub pick_up: Option<Vec<String>>,
+    /// A pull request linked by hand, by its number, over the one its branch would find.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pr: Option<u64>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -410,6 +413,7 @@ impl Default for Thread {
             pinned: None,
             worktree: None,
             pick_up: None,
+            pr: None,
         }
     }
 }
