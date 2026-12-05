@@ -378,6 +378,14 @@ impl Root {
         }
     }
 
+    /// Seconds a structured thread has waited on background work since its run ended.
+    pub(crate) fn waiting_on(&self, id: u64, cx: &App) -> Option<u64> {
+        match self.views.get(&id) {
+            Some(View::Structured(v)) => v.read(cx).waiting(),
+            _ => None,
+        }
+    }
+
     /// What a thread is doing, or what it concluded until the next turn. A terminal thread hears
     /// from its hooks; a structured one reads its own transcript.
     fn doing(&self, id: u64, cx: &App) -> Option<String> {
@@ -659,9 +667,10 @@ impl Root {
             self.subagents(id, cx).len()
         };
         let working = status == Status::Working || background > 0;
+        let waits = if busy { None } else { self.waiting_on(id, cx) };
         // background work takes less attention than a thread that needs you, after T3 Code's: a
         // working row off screen fades as a whole, and comes back up under the pointer
-        let recede = working && !selected && !waiting;
+        let recede = (working || waits.is_some()) && !selected && !waiting;
         let running = self.running(id, busy, cx);
         let agent = t.agent().map(|l| l.agent);
         let (space, machine, look) = self
@@ -752,6 +761,22 @@ impl Root {
                     .into_any_element(),
                 None => said("circle-dashed", "Working", colors::busy()),
             },
+            None if let Some(ms) = waits => div()
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .text_size(px(11.5))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(colors::text2())
+                .child(icon("clock", 12., colors::text2()))
+                .child("Waiting")
+                .child(
+                    div()
+                        .font_family(MONO)
+                        .text_size(px(10.5))
+                        .child(elapsed(ms / 1000)),
+                )
+                .into_any_element(),
             None if unseen && status == Status::Done && background == 0 => {
                 said("circle-check", "Done", colors::ok())
             }

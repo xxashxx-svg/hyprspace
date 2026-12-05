@@ -22,12 +22,13 @@ fn on_shelf(t: &Thread, busy: bool, left: Option<Instant>, now: Instant) -> bool
 }
 
 impl Root {
-    /// Working, or done with subagents still running. One waiting on you isn't.
+    /// Working, or done with subagents or background work still running. One waiting on you
+    /// isn't.
     fn shelf_busy(&self, thread: u64, cx: &App) -> bool {
         match self.status.get(&thread) {
             Some(Status::Working) => true,
             Some(Status::Waiting | Status::Failed) => false,
-            _ => !self.subagents(thread, cx).is_empty(),
+            _ => !self.subagents(thread, cx).is_empty() || self.waiting_on(thread, cx).is_some(),
         }
     }
 

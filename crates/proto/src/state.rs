@@ -341,6 +341,9 @@ pub struct Thread {
     pub draft_images: Vec<PathBuf>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub draft_cites: Vec<Cite>,
+    /// The reply the draft answers, as the strip over the reply box shows it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub draft_reply: Option<String>,
     pub parent: Option<u64>,
     /// A side chat (`/btw`): a fork of `parent` shown in the dock, never in a list of threads.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -348,10 +351,10 @@ pub struct Thread {
     pub pinned: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub worktree: Option<Worktree>,
-    /// Mid-run when an update started installing, with the background work it had going. The
-    /// first launch of the new version picks the run back up.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub updating: Option<Vec<String>>,
+    /// Mid-run when the app quit or restarted to update, with the background work it had going.
+    /// The next launch picks the run back up. A crash leaves none.
+    #[serde(alias = "updating", skip_serializing_if = "Option::is_none")]
+    pub pick_up: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -401,11 +404,12 @@ impl Default for Thread {
             draft: String::new(),
             draft_images: Vec::new(),
             draft_cites: Vec::new(),
+            draft_reply: None,
             parent: None,
             side: false,
             pinned: None,
             worktree: None,
-            updating: None,
+            pick_up: None,
         }
     }
 }
@@ -753,6 +757,12 @@ pub enum Entry {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_run_an_update_cut_off_in_an_older_version_still_picks_up() {
+        let t: Thread = serde_json::from_str(r#"{"id":1,"updating":["Dev server"]}"#).unwrap();
+        assert_eq!(t.pick_up, Some(vec!["Dev server".to_string()]));
+    }
 
     #[test]
     fn a_thread_keeps_when_it_settled() {

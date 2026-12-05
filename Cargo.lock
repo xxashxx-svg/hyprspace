@@ -3238,6 +3238,7 @@ dependencies = [
  "image",
  "pulldown-cmark",
  "qrcode",
+ "resvg",
  "serde_json",
  "unicode-segmentation",
  "uuid",

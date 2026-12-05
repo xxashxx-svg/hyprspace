@@ -456,6 +456,9 @@ pub struct BoardThread {
     /// need the thread open, so they aren't named here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ask: Option<String>,
+    /// Its run ended but work it started in the background still runs: since when, unix ms.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -989,6 +992,7 @@ mod tests {
                         }),
                         fast: Some(true),
                         ask: Some("r".into()),
+                        waiting: Some(12),
                     }],
                     agents: vec![AgentInfo {
                         agent: Agent::Claude,

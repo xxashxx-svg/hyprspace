@@ -627,6 +627,7 @@ impl Root {
                     if let Some(&thread) = self.sessions.get(&id) {
                         self.shelf_look(thread, cx);
                     }
+                    self.tick(cx);
                 }
             }
             Event::ThreadExported { thread, path } => match (path, self.views.get(&thread)) {
@@ -818,13 +819,6 @@ impl Root {
             }
             Event::Update(e) => {
                 let quit = e == hyprspace_proto::UpdateEvent::Quit;
-                match &e {
-                    hyprspace_proto::UpdateEvent::Step { .. } => self.mark_updating(cx),
-                    hyprspace_proto::UpdateEvent::Failed { install: true, .. } => {
-                        self.pick_up_updates(false, cx)
-                    }
-                    _ => {}
-                }
                 self.updater.update(cx, |u, cx| u.event(e, cx));
                 // the installer waits for this process to exit; quitting also ends every session
                 if quit {
@@ -907,16 +901,20 @@ impl Root {
     }
 
     /// Whether anything in the sidebar is counting.
-    fn live(&self) -> bool {
+    fn live(&self, cx: &gpui::App) -> bool {
         self.status
             .values()
             .any(|s| matches!(s, Status::Working | Status::Waiting))
             || self.activity.values().any(|a| !a.subs.is_empty())
+            || self
+                .views
+                .keys()
+                .any(|&id| self.waiting_on(id, cx).is_some())
     }
 
     /// Starts the one-second tick if something counts and it isn't running. It stops itself.
     pub(crate) fn tick(&mut self, cx: &mut Context<Self>) {
-        if self.ticking || !self.live() {
+        if self.ticking || !self.live(cx) {
             return;
         }
         self.ticking = true;
@@ -925,7 +923,7 @@ impl Root {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
                 let live = this
                     .update(cx, |r, cx| {
-                        r.ticking = r.live();
+                        r.ticking = r.live(cx);
                         if r.ticking {
                             cx.notify();
                         }
@@ -991,7 +989,7 @@ impl Root {
             self.state.seen_version = crate::update::VERSION.into();
             self.save();
         }
-        self.pick_up_updates(updated, cx);
+        self.pick_up(updated, cx);
         self.first_run(window, cx);
         if let Some(path) = self.open_arg.take() {
             let space = self.add_project(path, cx);

@@ -6,12 +6,14 @@
 
 mod code;
 mod diff;
+mod draw;
 mod edit;
 mod edits;
 pub(crate) mod lightbox;
 mod pan;
 mod preview;
 mod scope;
+mod sketch;
 pub(crate) mod video;
 
 use std::path::{Path, PathBuf};

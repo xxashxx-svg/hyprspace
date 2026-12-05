@@ -47,6 +47,8 @@ use std::time::{Duration, Instant};
 
 use futures::StreamExt;
 use futures::channel::mpsc::{self, UnboundedReceiver, UnboundedSender};
+use futures::channel::oneshot;
+use futures::future::{Either, select};
 use hyprspace_harness::{Emit, Session};
 use hyprspace_proto::{Client, Command, Entry, Event, Events, RunEvent, SessionId};
 use tokio::runtime::Runtime;
@@ -70,6 +72,8 @@ pub struct Engine {
     #[cfg(test)]
     ptys: PtyManager,
     runtime: Mutex<Option<Runtime>>,
+    /// Stops the command loop, and hears back once it has.
+    quit: Mutex<Option<(oneshot::Sender<()>, oneshot::Receiver<()>)>>,
 }
 
 impl Engine {
@@ -101,34 +105,48 @@ impl Engine {
         runtime.spawn(tap(said, ui_tx, phone.clone()));
         let terminals = Terminals::new(ptys.clone(), event_tx.clone());
         strain::watch(event_tx.clone());
-        runtime.spawn(serve(
+        let (stop, stopped) = oneshot::channel();
+        let (served, done) = oneshot::channel();
+        let serving = serve(
             cmd_rx,
+            stopped,
             event_tx,
             terminals.clone(),
             store,
             phone,
             folders,
             peers.clone(),
-        ));
+        );
+        runtime.spawn(async move {
+            serving.await;
+            let _ = served.send(());
+        });
         runtime.spawn(async move { peers.start() });
         let engine = Engine {
             terminals,
             #[cfg(test)]
             ptys,
             runtime: Mutex::new(Some(runtime)),
+            quit: Mutex::new(Some((stop, done))),
         };
         Ok((engine, Client::new(cmd_tx), events))
     }
 
     /// Kill every session. Call on app quit: ConPTY hosts orphan otherwise, and dropping the
     /// runtime drops each structured session, whose CLI is killed on drop.
+    /// The state the UI saved last is written first, so a quit right after a save keeps it.
     pub fn shutdown(&self) {
-        self.terminals.shutdown();
         let runtime = self
             .runtime
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .take();
+        let quit = self.quit.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let (Some(rt), Some((stop, done))) = (&runtime, quit) {
+            let _ = stop.send(());
+            let _ = rt.block_on(async { tokio::time::timeout(Duration::from_secs(2), done).await });
+        }
+        self.terminals.shutdown();
         if let Some(rt) = runtime {
             rt.shutdown_timeout(Duration::from_secs(1));
         }
@@ -256,8 +274,10 @@ async fn tap(mut said: UnboundedReceiver<Event>, ui: UnboundedSender<Event>, pho
 // One command at a time, in order. PTY calls block briefly (a write into a full pipe, a resize),
 // so they run under `block_in_place`: keystrokes keep their order and structured sessions keep
 // moving on the other worker. A structured session is a harness task; its commands only queue.
+#[allow(clippy::too_many_arguments)]
 async fn serve(
     mut rx: UnboundedReceiver<Command>,
+    mut stop: oneshot::Receiver<()>,
     tx: UnboundedSender<Event>,
     terminals: Terminals,
     store: Store,
@@ -272,7 +292,18 @@ async fn serve(
     let delegates = delegate::Delegates::default();
     let mut structured: HashMap<SessionId, Live> = HashMap::new();
     let sampler = Arc::new(Mutex::new(resources::Sampler::new()));
-    while let Some(cmd) = rx.next().await {
+    loop {
+        let next = match select(&mut stop, rx.next()).await {
+            Either::Left(_) => None,
+            Either::Right((cmd, _)) => Some(cmd),
+        };
+        let Some(cmd) = next else {
+            save_last(&mut rx, &requests);
+            return;
+        };
+        let Some(cmd) = cmd else {
+            return;
+        };
         let Some(cmd) = peers.route(cmd) else {
             continue;
         };
@@ -713,6 +744,20 @@ async fn serve(
     }
 }
 
+// at quit only the newest state matters; anything else queued would start work that dies at once
+fn save_last(rx: &mut UnboundedReceiver<Command>, requests: &Requests) {
+    rx.close();
+    let mut last = None;
+    while let Ok(cmd) = rx.try_recv() {
+        if let Command::SaveState { state } = cmd {
+            last = Some(state);
+        }
+    }
+    if let Some(state) = last {
+        block_in_place(|| requests.save_state(&state));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -840,6 +885,33 @@ mod tests {
         let events = forward(events);
         client.send(Command::LoadState);
         match events.recv_timeout(wait).unwrap() {
+            Event::State { state: s } => assert_eq!(*s, state),
+            other => panic!("unexpected {other:?}"),
+        }
+        engine.shutdown();
+    }
+
+    #[test]
+    fn a_save_sent_just_before_quit_is_kept() {
+        use hyprspace_proto::AppState;
+        let dir = tempfile::tempdir().unwrap();
+        let mut state = AppState::default();
+        state.take_id();
+        let (engine, client, events) = Engine::start_in(dir.path().into()).unwrap();
+        let events = forward(events);
+        client.send(Command::LoadState);
+        events.recv_timeout(Duration::from_secs(10)).unwrap();
+        client.send(Command::SaveState {
+            state: Box::new(AppState::default()),
+        });
+        client.send(Command::SaveState {
+            state: Box::new(state.clone()),
+        });
+        engine.shutdown();
+        let (engine, client, events) = Engine::start_in(dir.path().into()).unwrap();
+        let events = forward(events);
+        client.send(Command::LoadState);
+        match events.recv_timeout(Duration::from_secs(10)).unwrap() {
             Event::State { state: s } => assert_eq!(*s, state),
             other => panic!("unexpected {other:?}"),
         }

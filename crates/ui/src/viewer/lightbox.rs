@@ -2,12 +2,13 @@
 // here rather than in the viewer card. The wheel zooms around the pointer, easing into each step; dragging
 // moves the image; a double-click fits it again. Esc, the close button or a click outside closes
 // it. It is its own view, so a frame of zoom or drag redraws only this, and it holds the keyboard
-// while it is open, so nothing typed reaches the terminal under it.
+// while it is open, so nothing typed reaches the terminal under it. An image waiting in a prompt
+// box can be drawn on (`draw`).
 
 use std::path::PathBuf;
 
 use gpui::{
-    AnyElement, Context, CursorStyle, EventEmitter, FocusHandle, Focusable, KeyDownEvent,
+    AnyElement, Bounds, Context, CursorStyle, EventEmitter, FocusHandle, Focusable, KeyDownEvent,
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, ScrollWheelEvent,
     StyledImage, Window, div, img, point, prelude::*,
 };
@@ -15,6 +16,7 @@ use gpui::{
 use crate::assets::icon;
 use crate::colors;
 use crate::viewer::pan::Pan;
+use crate::viewer::sketch::{Sketch, Tool};
 use crate::zoom::px;
 
 /// The share of the window an image fills when it opens. A smaller one shows at its own size.
@@ -25,15 +27,27 @@ const UNSIZED: (f32, f32) = (480., 320.);
 /// The lightbox asks to close: its button, or a click outside the image.
 pub struct Close;
 
+/// The image was drawn on: `to` is the new png that takes `from`'s place.
+pub struct Drawn {
+    pub from: PathBuf,
+    pub to: PathBuf,
+}
+
 pub struct Lightbox {
-    path: PathBuf,
+    pub(super) path: PathBuf,
     name: String,
-    size: Option<(u32, u32)>,
-    pan: Pan,
+    pub(super) size: Option<(u32, u32)>,
+    pub(super) pan: Pan,
     focus: FocusHandle,
     /// What had the keyboard before, which gets it back on close. Taken on the first frame.
     back: Option<FocusHandle>,
     took_focus: bool,
+    pub(super) editable: bool,
+    pub(super) sketch: Option<Sketch>,
+    /// Where the image is in the window, for the pointer while drawing.
+    pub(super) frame: Bounds<gpui::Pixels>,
+    pub(super) saving: bool,
+    pub(super) failed: Option<String>,
 }
 
 impl Focusable for Lightbox {
@@ -43,6 +57,7 @@ impl Focusable for Lightbox {
 }
 
 impl EventEmitter<Close> for Lightbox {}
+impl EventEmitter<Drawn> for Lightbox {}
 
 /// The image's size when it opens: fitted into the window's share, never scaled up.
 pub(crate) fn fitted(size: Option<(u32, u32)>, window: (f32, f32)) -> (f32, f32) {
@@ -55,7 +70,7 @@ pub(crate) fn fitted(size: Option<(u32, u32)>, window: (f32, f32)) -> (f32, f32)
 }
 
 impl Lightbox {
-    pub fn new(path: PathBuf, cx: &mut Context<Self>) -> Self {
+    pub fn new(path: PathBuf, editable: bool, cx: &mut Context<Self>) -> Self {
         // the size is read off the file's header, away from the UI thread
         let file = path.clone();
         cx.spawn(async move |this, cx| {
@@ -69,18 +84,28 @@ impl Lightbox {
             });
         })
         .detach();
+        let gif = path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("gif"));
         Self {
-            name: path
-                .file_name()
-                .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or_default(),
+            name: name(&path),
             path,
             size: None,
             pan: Pan::new(),
             focus: cx.focus_handle(),
             back: None,
             took_focus: false,
+            editable: editable && !gif,
+            sketch: None,
+            frame: Bounds::default(),
+            saving: false,
+            failed: None,
         }
+    }
+
+    pub(super) fn show(&mut self, path: PathBuf) {
+        self.name = name(&path);
+        self.path = path;
     }
 
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -90,6 +115,12 @@ impl Lightbox {
         }
         cx.emit(Close);
     }
+}
+
+fn name(path: &std::path::Path) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default()
 }
 
 impl Render for Lightbox {
@@ -110,6 +141,8 @@ impl Render for Lightbox {
         let left = vw / 2. + f32::from(self.pan.offset.x) / z - w / 2.;
         let top = vh / 2. + f32::from(self.pan.offset.y) / z - h / 2.;
         let dragging = self.pan.dragging();
+        let drawing = self.drawing();
+        self.frame_at(left, top, w, h);
         let scrim = colors::hsla(colors::theme().shadow);
         let close = div()
             .id("lightbox-close")
@@ -142,6 +175,8 @@ impl Render for Lightbox {
             .top(px((top + h + 12.).min(vh - 34.)))
             .flex()
             .justify_center()
+            .items_center()
+            .gap(px(8.))
             .child(
                 div()
                     .px(px(8.))
@@ -155,7 +190,8 @@ impl Render for Lightbox {
                     } else {
                         format!("{}  {}%", self.name, (self.pan.target() * 100.).round())
                     }),
-            );
+            )
+            .children(self.draw_button(cx));
         let image = div()
             .id("lightbox-image")
             .absolute()
@@ -163,10 +199,11 @@ impl Render for Lightbox {
             .top(px(top))
             .w(px(w))
             .h(px(h))
-            .cursor(if dragging {
-                CursorStyle::ClosedHand
-            } else {
-                CursorStyle::OpenHand
+            .cursor(match self.tool() {
+                Some(Tool::Text) => CursorStyle::IBeam,
+                Some(_) => CursorStyle::Crosshair,
+                None if dragging => CursorStyle::ClosedHand,
+                None => CursorStyle::OpenHand,
             })
             .child(
                 img(self.path.clone())
@@ -174,11 +211,14 @@ impl Render for Lightbox {
                     .rounded(px(8.))
                     .object_fit(ObjectFit::Contain),
             )
+            .children(self.marks())
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|l, e: &MouseDownEvent, _, cx| {
                     cx.stop_propagation();
-                    if e.click_count == 2 {
+                    if l.drawing() {
+                        l.press(e.position, cx);
+                    } else if e.click_count == 2 {
                         l.pan.fit();
                     } else {
                         l.pan.grab(e.position);
@@ -190,7 +230,9 @@ impl Render for Lightbox {
             .id("lightbox")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|l, e: &KeyDownEvent, window, cx| {
-                if e.keystroke.key == "escape" {
+                if l.drawing() {
+                    l.draw_key(e, cx);
+                } else if e.keystroke.key == "escape" {
                     l.close(window, cx);
                 }
             }))
@@ -202,27 +244,41 @@ impl Render for Lightbox {
             .when(dragging, |d| d.cursor(CursorStyle::ClosedHand))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|l, _: &MouseDownEvent, window, cx| l.close(window, cx)),
+                cx.listener(|l, _: &MouseDownEvent, window, cx| {
+                    if l.drawing() {
+                        l.settle(cx);
+                    } else {
+                        l.close(window, cx);
+                    }
+                }),
             )
             .on_scroll_wheel(cx.listener(|l, e: &ScrollWheelEvent, _, cx| {
-                l.pan.wheel(e);
-                cx.notify();
+                if !l.drawing() {
+                    l.pan.wheel(e);
+                    cx.notify();
+                }
             }))
             .on_mouse_move(cx.listener(|l, e: &MouseMoveEvent, _, cx| {
-                if l.pan.drag(e) {
+                if l.drawing() {
+                    l.drag_pen(e.position, cx);
+                } else if l.pan.drag(e) {
                     cx.notify();
                 }
             }))
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|l, e: &MouseUpEvent, _, cx| {
-                    l.pan.release(e.position);
-                    cx.notify();
+                    if l.drawing() {
+                        l.lift_pen(cx);
+                    } else {
+                        l.pan.release(e.position);
+                        cx.notify();
+                    }
                 }),
             )
             .child(image)
-            .child(caption)
-            .child(close);
+            .when(!drawing, |d| d.child(caption).child(close))
+            .children(self.toolbar(top, cx));
         let body: AnyElement = crate::slide::ease_in(body, "lightbox-in", 140, |d, t| d.opacity(t));
         body
     }

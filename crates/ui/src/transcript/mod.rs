@@ -20,7 +20,9 @@ pub(crate) mod links;
 mod model;
 mod motion;
 mod notice;
+mod pickup;
 mod render;
+mod replying;
 mod ring;
 mod rows;
 mod steps;
@@ -61,7 +63,7 @@ pub enum TranscriptEvent {
     Queue(Vec<Prompt>),
     Limited(Option<u64>),
     ResumeAt(Option<u64>),
-    Draft(String, Vec<PathBuf>, Vec<Cite>),
+    Draft(String, Vec<PathBuf>, Vec<Cite>, Option<String>),
     SwitchFailed,
     ShowMedia(PathBuf),
     Commands(
@@ -124,8 +126,9 @@ pub struct TranscriptView {
     queued: Option<Prompt>,
     queue: Vec<Prompt>,
     resume_at: Option<u64>,
-    /// Background work to name when a run cut off by an update picks back up.
-    updated: Option<Vec<String>>,
+    /// A run the last quit cut off, to pick back up once the journal is in: whether the quit was
+    /// an update, and the background work that stopped with it.
+    pick_up: Option<(bool, Vec<String>)>,
     pub(super) cut: Option<usize>,
     draft: Option<Task<()>>,
     probing: bool,
@@ -157,6 +160,7 @@ pub struct TranscriptView {
     task_log: Option<String>,
     /// A side chat brought back: its title, and its notes for the next message.
     carry: Option<(String, String)>,
+    replying: Option<String>,
     /// The agent CLI's version, for `/status`.
     cli_version: Option<String>,
     provider: Option<hyprspace_proto::agents::ProviderStatus>,
@@ -334,7 +338,7 @@ impl TranscriptView {
             queued: None,
             queue: thread.queue.clone(),
             resume_at: thread.resume_at,
-            updated: None,
+            pick_up: None,
             cut: None,
             draft: None,
             probing: false,
@@ -369,6 +373,7 @@ impl TranscriptView {
             task_open: None,
             task_log: None,
             carry: None,
+            replying: thread.draft_reply.clone(),
             cli_version: None,
             provider: None,
             task_poll: None,
@@ -464,6 +469,11 @@ impl TranscriptView {
         self.model.elapsed_ms()
     }
 
+    /// Seconds the agent has waited on background work since its run ended.
+    pub fn waiting(&self) -> Option<u64> {
+        self.model.waiting()
+    }
+
     /// The tool the run is in, while it runs one.
     pub fn set_delegates(&mut self, delegates: Vec<Delegate>, cx: &mut Context<Self>) {
         if self.delegates != delegates {
@@ -550,15 +560,6 @@ impl TranscriptView {
         cx.notify();
     }
 
-    pub(super) fn resume_cut(&mut self, cx: &mut Context<Self>) {
-        let prompt = self.unanswered().unwrap_or_else(|| Prompt::text(RESUME));
-        self.offer(prompt, cx);
-    }
-
-    fn unanswered(&self) -> Option<Prompt> {
-        self.model.unanswered(self.cut?)
-    }
-
     /// Comes on screen: what arrived while it was away shows as it is, and only what streams in
     /// from here on animates.
     pub fn come_on_screen(&mut self) {
@@ -570,25 +571,6 @@ impl TranscriptView {
         self.fade = Default::default();
         self.seen = self.model.items.len();
         self.born.clear();
-    }
-
-    /// The app quit to install an update while this thread ran: once its journal shows the run
-    /// was cut off, it carries on, told what background work stopped with it.
-    pub fn pick_up_after_update(&mut self, work: Vec<String>, cx: &mut Context<Self>) {
-        self.updated = Some(work);
-        self.continue_updated(cx);
-    }
-
-    fn continue_updated(&mut self, cx: &mut Context<Self>) {
-        if self.loading || self.cut.is_none() {
-            return;
-        }
-        if let Some(work) = self.updated.take() {
-            let prompt = self
-                .unanswered()
-                .unwrap_or_else(|| Prompt::text(after_update(&work)));
-            self.offer(prompt, cx);
-        }
     }
 
     /// The background work a run has going, as the agent would know it.
@@ -629,6 +611,24 @@ impl TranscriptView {
         }
     }
 
+    /// Whether `path` waits in this box to go with the next prompt.
+    pub(crate) fn holds(&self, path: &std::path::Path) -> bool {
+        self.images.iter().any(|p| p == path)
+    }
+
+    pub(crate) fn swap_image(
+        &mut self,
+        from: &std::path::Path,
+        to: &std::path::Path,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(p) = self.images.iter_mut().find(|p| *p == from) {
+            *p = to.to_path_buf();
+            self.keep_draft(cx);
+            cx.notify();
+        }
+    }
+
     fn keep_draft(&mut self, cx: &mut Context<Self>) {
         let text = self.input.read(cx).text().to_string();
         let images = self.images.clone();
@@ -638,9 +638,10 @@ impl TranscriptView {
             .filter(|c| text.contains(&c.label))
             .cloned()
             .collect();
-        if text.is_empty() && images.is_empty() && cites.is_empty() {
+        let reply = self.replying.clone();
+        if text.is_empty() && images.is_empty() && cites.is_empty() && reply.is_none() {
             self.draft = None;
-            cx.emit(TranscriptEvent::Draft(text, images, cites));
+            cx.emit(TranscriptEvent::Draft(text, images, cites, reply));
             return;
         }
         self.draft = Some(cx.spawn(async move |this, cx| {
@@ -648,7 +649,7 @@ impl TranscriptView {
                 .timer(std::time::Duration::from_millis(600))
                 .await;
             let _ = this.update(cx, |_, cx| {
-                cx.emit(TranscriptEvent::Draft(text, images, cites))
+                cx.emit(TranscriptEvent::Draft(text, images, cites, reply))
             });
         }));
     }
@@ -789,6 +790,7 @@ impl TranscriptView {
             self.keep_draft(cx);
             return;
         }
+        let text = self.with_reply(text);
         let prompt = Prompt {
             text: self.with_carry(text),
             images: std::mem::take(&mut self.images),
@@ -1360,6 +1362,7 @@ impl TranscriptView {
             });
         }
         self.model.cut(ix);
+        self.replying = None;
         self.expanded.retain(|i| *i < ix);
         self.open_runs.retain(|i| *i < ix);
         self.queue.clear();
@@ -1546,7 +1549,7 @@ impl TranscriptView {
         self.loading = false;
         self.read = self.model.items.len();
         self.unread = None;
-        self.continue_updated(cx);
+        self.continue_cut(cx);
         self.fresh = self.model.items.len();
         self.follow.snap(&self.list);
         if let Some(prompt) = self.queued.take() {
@@ -1910,28 +1913,6 @@ pub fn bind_keys(cx: &mut gpui::App) {
 
 const IDLE_HINT: &str = "Ask anything. @ for files, / for commands";
 const CONTINUE: &str = "The usage limit has reset. Continue where you left off.";
-const RESUME: &str = "The app closed before your last run finished. Continue where you left off.";
-
-/// The prompt that picks a run back up after an update, naming the background work that stopped.
-fn after_update(work: &[String]) -> String {
-    const SHOWN: usize = 10;
-    let mut text = String::from(
-        "HyprSpace restarted to install an update while you were working. Continue where you left off.",
-    );
-    if !work.is_empty() {
-        text.push_str(
-            "\n\nThis background work stopped with it and will not report back, so start again what you still need:",
-        );
-        for label in work.iter().take(SHOWN) {
-            text.push_str("\n- ");
-            text.push_str(label);
-        }
-        if work.len() > SHOWN {
-            text.push_str(&format!("\n- and {} more", work.len() - SHOWN));
-        }
-    }
-    text
-}
 const RUNNING_HINT: &str = "Queue a message for when it finishes";
 const TYPING: Duration = Duration::from_millis(1500);
 
@@ -1944,21 +1925,5 @@ impl Focusable for TranscriptView {
 impl Render for TranscriptView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         render::view(self, window, cx)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_run_picked_up_after_an_update_hears_what_stopped() {
-        assert!(!after_update(&[]).contains("background"));
-        let work: Vec<String> = (1..=12).map(|n| format!("Dev server {n}")).collect();
-        let text = after_update(&work);
-        assert!(text.starts_with("HyprSpace restarted to install an update"));
-        assert!(text.contains("\n- Dev server 1\n"));
-        assert!(text.contains("- Dev server 10\n- and 2 more"));
-        assert!(!text.contains("Dev server 11"));
     }
 }

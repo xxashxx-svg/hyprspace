@@ -250,6 +250,7 @@ impl Root {
         } else {
             self.subagents(id, cx).len()
         };
+        let waiting = if busy { None } else { self.waiting_on(id, cx) };
         let (tasks, ask) = match self.views.get(&id) {
             Some(View::Structured(v)) => {
                 let v = v.read(cx);
@@ -337,6 +338,7 @@ impl Root {
             tasks,
             fast,
             ask,
+            waiting: waiting.map(|ms| (now.saturating_sub(ms) + 500) / 1000 * 1000),
         }
     }
 

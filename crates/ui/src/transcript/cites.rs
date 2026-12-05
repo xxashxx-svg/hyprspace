@@ -122,7 +122,7 @@ fn push(out: &mut String, part: &str) {
     out.push_str(part);
 }
 
-fn quoted(text: &str) -> String {
+pub(super) fn quoted(text: &str) -> String {
     text.trim()
         .lines()
         .map(|l| format!("> {l}").trim_end().to_string())

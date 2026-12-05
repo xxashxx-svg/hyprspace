@@ -192,15 +192,21 @@ The Codex rows follow its own presets. Codex has no plan mode, so Plan reads and
   `Thread.resume_at`: the CLI's reset time, else the usage meter's spent window, else 30 minutes,
   plus a minute. When it comes, the thread gets a continue message. Any message sent before that
   cancels it.
-- **An update picks cut-off runs back up; nothing else does.** When an install starts, every
-  thread mid-run saves `Thread.updating` with its background tasks' labels. The first launch of the
-  new version opens those threads, and one whose journal shows the run was cut off gets a continue
-  message naming the background work that stopped, since the CLI never reports on it again. A
-  crash or a plain close leaves the Resume button. A cut-off run that nothing came back for sends
-  its prompt again instead: the journal saves a prompt before the CLI takes it, so the CLI may
-  never have seen it, and a continue message would find nothing to continue. A copy with `HYPRSPACE_DEV` or
-  `HYPRSPACE_STATE_DIR` never picks up: it runs on copies of real threads, and would start real
-  agents on them.
+- **A quit picks cut-off runs back up; a crash doesn't.** On the way out (the window closing,
+  "Close anyway", an update's restart, a quit from the Dock) every thread mid-run saves
+  `Thread.pick_up` with its background tasks' labels. The window's own close runs first, because
+  closing it drops the view before the app's quit hooks run. The engine's shutdown writes the
+  last queued state before it stops, so a mark sent a moment before quitting still lands. The
+  next launch opens those threads, and one whose journal shows the run was cut off gets a
+  continue message naming the background work that stopped, since the CLI never reports on it
+  again. A crash marks nothing and leaves the Resume button, so a thread that crashes the app
+  can't restart its agent at every launch. A cut-off run that nothing came back for sends its
+  message again inside the continue message: the journal saves a prompt before the CLI takes it,
+  so the CLI may never have seen it. The continue message opens with a fixed line, which the
+  transcript draws as a folded "Picked up after" row instead of a bubble, since the user never
+  typed it. A copy with `HYPRSPACE_DEV` or `HYPRSPACE_STATE_DIR` picks up only with
+  `HYPRSPACE_PICK_UP` set: it runs on copies of real threads, and would start real agents on
+  them. Terminal threads are never picked up, since typing into an agent CLI needs a real signal.
 - **Delegation is an MCP tool.** A top-level structured session gets the `hyprspace` MCP server:
   our own binary as `hyprspace mcp <port> <token>`, passed to Claude as an `--mcp-config` file and
   to Codex as `config` on `thread/start`. Its tools post to a loopback listener

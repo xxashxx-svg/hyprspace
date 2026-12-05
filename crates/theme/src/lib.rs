@@ -170,6 +170,16 @@ pub fn rainbow(hue: f64, dark: bool) -> Color {
     }
 }
 
+/// The pens for drawing on an image: the same on every theme, since they end up in the picture.
+pub const MARKS: [Color; 6] = [
+    Color::rgb(0xef4444),
+    Color::rgb(0xf59e0b),
+    Color::rgb(0x22c55e),
+    Color::rgb(0x3b82f6),
+    Color::rgb(0xffffff),
+    Color::rgb(0x111111),
+];
+
 /// The UI font, zeron's. The UI bundles it (crates/ui/assets/fonts).
 pub const SANS: &str = "Geist";
 

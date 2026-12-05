@@ -126,6 +126,19 @@ pub fn split_drop(paths: &[PathBuf]) -> (Vec<PathBuf>, String) {
 
 /// Writes a pasted image to `hyprspace-images` in the temp folder and returns its path.
 pub fn save(image: &Image) -> std::io::Result<PathBuf> {
+    // the agents read png, jpeg, gif and webp; a Windows screenshot often reaches the clipboard
+    // only as a bitmap, so that one becomes a png
+    let (bytes, ext) = match image.format {
+        ImageFormat::Bmp => (to_png(&image.bytes)?, "png"),
+        f => (image.bytes.clone(), f.extension()),
+    };
+    let path = fresh("paste", ext)?;
+    std::fs::write(&path, bytes)?;
+    Ok(path)
+}
+
+/// A new file's path in `hyprspace-images` in the temp folder.
+pub fn fresh(kind: &str, ext: &str) -> std::io::Result<PathBuf> {
     static COUNT: AtomicU64 = AtomicU64::new(0);
     let dir = std::env::temp_dir().join("hyprspace-images");
     std::fs::create_dir_all(&dir)?;
@@ -134,15 +147,7 @@ pub fn save(image: &Image) -> std::io::Result<PathBuf> {
         .map(|d| d.as_millis())
         .unwrap_or(0);
     let n = COUNT.fetch_add(1, Ordering::Relaxed);
-    // the agents read png, jpeg, gif and webp; a Windows screenshot often reaches the clipboard
-    // only as a bitmap, so that one becomes a png
-    let (bytes, ext) = match image.format {
-        ImageFormat::Bmp => (to_png(&image.bytes)?, "png"),
-        f => (image.bytes.clone(), f.extension()),
-    };
-    let path = dir.join(format!("paste-{ms}-{n}.{ext}"));
-    std::fs::write(&path, bytes)?;
-    Ok(path)
+    Ok(dir.join(format!("{kind}-{ms}-{n}.{ext}")))
 }
 
 pub fn save_later<T: 'static>(

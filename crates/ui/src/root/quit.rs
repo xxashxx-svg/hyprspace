@@ -9,10 +9,18 @@ const LISTED: usize = 4;
 
 impl Root {
     pub(super) fn guard_close(window: &mut Window, cx: &mut Context<Self>) {
+        // closing the window drops this view before the app quits, so it marks here; a quit
+        // with the window still open (an update, the Dock) marks on the way out
+        cx.on_app_quit(|r, cx| {
+            r.mark_running(cx);
+            async {}
+        })
+        .detach();
         let root = cx.entity().downgrade();
         window.on_window_should_close(cx, move |_, cx| {
             root.update(cx, |r, cx| {
                 if r.close_ok || r.closing || r.working() == 0 {
+                    r.mark_running(cx);
                     return true;
                 }
                 r.closing = true;
@@ -103,12 +111,12 @@ impl Root {
             return None;
         }
         let line = match n {
-            1 => "1 thread is still working. Closing stops it, and you can resume it when \
+            1 => "1 thread is still working. Closing stops it, and it picks back up when \
                   HyprSpace opens again."
                 .to_string(),
             n => format!(
-                "{n} threads are still working. Closing stops them, and you can resume them \
-                 when HyprSpace opens again."
+                "{n} threads are still working. Closing stops them, and they pick back \
+                 up when HyprSpace opens again."
             ),
         };
         let more = work.len().saturating_sub(LISTED);
@@ -182,8 +190,9 @@ impl Root {
                     .child(
                         widgets::button("close-anyway", "Close anyway")
                             .text_color(colors::error())
-                            .on_click(cx.listener(|r, _: &ClickEvent, window, _| {
+                            .on_click(cx.listener(|r, _: &ClickEvent, window, cx| {
                                 r.close_ok = true;
+                                r.mark_running(cx);
                                 window.remove_window();
                             })),
                     )

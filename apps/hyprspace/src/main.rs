@@ -60,11 +60,6 @@ fn main() {
             // menu shortcut, so the window groups with a pinned HyprSpace on the taskbar
             cx.set_app_identity("com.hyprspace.app", "HyprSpace");
             hyprspace_ui::init(cx);
-            cx.on_app_quit(move |_| {
-                engine.shutdown();
-                async {}
-            })
-            .detach();
             cx.on_window_closed(|cx, _| cx.quit()).detach();
 
             let (bounds, display_id) = place::last(cx);
@@ -91,6 +86,12 @@ fn main() {
                 })
             })
             .expect("open the window");
+            // after the window's own quit hook, so the state it saves last reaches the disk
+            cx.on_app_quit(move |_| {
+                engine.shutdown();
+                async {}
+            })
+            .detach();
             cx.activate(true);
         });
 }

@@ -708,6 +708,24 @@ impl Composer {
         }
     }
 
+    /// Whether `path` waits in this box to go with the next prompt.
+    pub(crate) fn holds(&self, path: &std::path::Path) -> bool {
+        self.images.iter().any(|p| p == path)
+    }
+
+    pub(crate) fn swap_image(
+        &mut self,
+        from: &std::path::Path,
+        to: &std::path::Path,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(p) = self.images.iter_mut().find(|p| *p == from) {
+            *p = to.to_path_buf();
+            self.keep_draft(cx);
+            cx.notify();
+        }
+    }
+
     pub(super) fn keep_draft(&mut self, cx: &mut Context<Self>) {
         self.draft = Some(cx.spawn(async move |this, cx| {
             cx.background_executor()

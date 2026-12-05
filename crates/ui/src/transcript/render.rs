@@ -456,7 +456,7 @@ fn list_row(v: &mut TranscriptView, ix: usize, cx: &mut Context<TranscriptView>)
             enter(v, ix, el)
         }
         Row::Part { ix, part } => {
-            let el = reply(v, ix, part, cx.entity_id());
+            let el = reply(v, ix, part, cx);
             enter(v, ix, el)
         }
         Row::Quiet(start) => super::steps::stretch(v, start, cx),
@@ -674,7 +674,12 @@ fn msg_key(view: gpui::EntityId, ix: usize) -> SharedString {
     SharedString::from(format!("{view}:msg-{ix}"))
 }
 
-fn reply(v: &TranscriptView, ix: usize, part: usize, view: gpui::EntityId) -> AnyElement {
+fn reply(
+    v: &TranscriptView,
+    ix: usize,
+    part: usize,
+    cx: &mut Context<TranscriptView>,
+) -> AnyElement {
     let (Some(Item::Text { source, .. }), Some(b)) = (v.model.items.get(ix), reply_blocks(v, ix))
     else {
         return div().into_any_element();
@@ -705,9 +710,17 @@ fn reply(v: &TranscriptView, ix: usize, part: usize, view: gpui::EntityId) -> An
         .text_color(colors::text1())
         .child(body)
         .when(last && !streaming(v, ix), |d| {
-            let key = msg_key(view, ix);
-            d.child(crate::hover::watch(key.clone()))
-                .child(hover_copy(&key, ix, source))
+            let key = msg_key(cx.entity_id(), ix);
+            let quote = source.clone();
+            d.child(crate::hover::watch(key.clone())).child(
+                hover_copy(&key, ix, source).gap(px(2.)).child(
+                    widgets::icon_button(("reply", ix), "reply", widgets::SMALL)
+                        .tooltip(widgets::tip("Reply to this"))
+                        .on_click(cx.listener(move |v, _: &ClickEvent, window, cx| {
+                            v.reply_to(&quote, window, cx)
+                        })),
+                ),
+            )
         })
         .when(!last && in_list, |d| d.pb_1())
         .when(!last && !in_list, |d| d.pb(px(10.)))
@@ -1257,7 +1270,7 @@ fn previews(items: &[Item]) -> Vec<(String, String)> {
     out
 }
 
-fn plain(source: &str) -> String {
+pub(super) fn plain(source: &str) -> String {
     let text: String = source
         .lines()
         .map(|l| l.trim().trim_start_matches(['#', '-', '*', '>', ' ']))
@@ -1316,6 +1329,9 @@ pub(super) fn item(
                     .any(|i| matches!(i, Item::User { .. })) =>
         {
             super::from::ask(s, text, cx)
+        }
+        Item::User { text, .. } if super::pickup::is_pick_up(text) => {
+            super::pickup::row(v, ix, text, cx)
         }
         Item::User {
             text,
@@ -1490,7 +1506,7 @@ pub(super) fn item(
                 )
                 .into_any_element()
         }
-        Item::Text { .. } => reply(v, ix, 0, cx.entity_id()),
+        Item::Text { .. } => reply(v, ix, 0, cx),
         Item::Thinking { text, open } => {
             let head = fold_head(
                 ("thinking", ix),
@@ -1621,16 +1637,18 @@ pub(super) fn item(
                 .children(retry(v, ix, cx))
                 .into_any_element()
         }
-        Item::Note(text) => div()
+        Item::Note(text) if text == super::model::CUT => div()
             .flex()
             .items_center()
-            .gap(px(10.))
-            .text_size(px(11.5))
-            .text_color(colors::text3())
+            .gap(px(8.))
+            .text_size(px(12.5))
+            .text_color(colors::busy())
+            .child(icon("circle-alert", 13., colors::busy()))
             .child(div().min_w_0().child(text.clone()))
             .when(v.cut == Some(ix) && !v.model.running(), |d| {
                 d.child(
                     widgets::button("resume-cut", "Resume")
+                        .ml(px(2.))
                         .h(px(24.))
                         .px(px(9.))
                         .text_size(px(12.))
@@ -1639,6 +1657,14 @@ pub(super) fn item(
                         .on_click(cx.listener(|v, _: &ClickEvent, _, cx| v.resume_cut(cx))),
                 )
             })
+            .into_any_element(),
+        Item::Note(text) => div()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .text_size(px(11.5))
+            .text_color(colors::text3())
+            .child(div().min_w_0().child(text.clone()))
             .into_any_element(),
         Item::Changes {
             files, all, undo, ..
@@ -2215,6 +2241,7 @@ fn composer(
             .pb(px(12.))
             .children(super::banner::provider(v, cx))
             .children(super::carry::chip(v, cx))
+            .children(super::replying::chip(v, cx))
             .children(super::approval::dock(v, cx))
             .children(tray(v, cx))
             .children(goal)

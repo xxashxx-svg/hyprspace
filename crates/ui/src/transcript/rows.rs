@@ -3,7 +3,7 @@ use std::ops::Range;
 
 use hyprspace_proto::RunStatus;
 
-use super::model::{AgentState, Item};
+use super::model::{AgentState, CUT, Item};
 use super::{ask, delegated};
 use crate::markdown::{Block, Unit};
 
@@ -273,9 +273,14 @@ pub fn plan(all: &[Item], loading: bool, live: bool, open: &HashSet<usize>) -> V
         rows.insert(at, Row::Item { ix, user: false });
     }
     if live {
+        // a run the app closed on ends at its note, not at a Finished
         let after = all
             .iter()
-            .rposition(|i| matches!(i, Item::Finished { .. }))
+            .rposition(|i| match i {
+                Item::Finished { .. } => true,
+                Item::Note(n) => n == CUT,
+                _ => false,
+            })
             .map_or(0, |f| f + 1);
         // the last run's changes land after it ends, so they never start the live one
         let first = (after..all.len())
@@ -366,6 +371,17 @@ mod tests {
                 Row::Working,
                 Row::Quiet(4),
                 Row::Item { ix: 5, user: false },
+            ]
+        );
+        let picked_up = [user(), Item::Note(CUT.into()), user(), call("ls")];
+        assert_eq!(
+            plan(&picked_up, false, true, &open),
+            [
+                Row::Item { ix: 0, user: true },
+                Row::Item { ix: 1, user: false },
+                Row::Item { ix: 2, user: true },
+                Row::Working,
+                Row::Quiet(3),
             ]
         );
         let woke = [user(), reply("hi"), finished(RunStatus::Done), call("ls")];

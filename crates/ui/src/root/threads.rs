@@ -4,7 +4,8 @@
 use std::path::{Path, PathBuf};
 
 use gpui::{
-    AppContext, Context, Entity, FocusHandle, Focusable, PathPromptOptions, Pixels, Point, Window,
+    AppContext, Context, Entity, FocusHandle, Focusable, PathPromptOptions, Pixels, Point,
+    Subscription, Window,
 };
 use hyprspace_proto::peer::PeerCommand;
 use hyprspace_proto::phone::Ask;
@@ -652,13 +653,17 @@ impl Root {
             }
             TranscriptEvent::SwitchFailed => self.switch_back(thread, cx),
             TranscriptEvent::SignIn => self.work.sign_in = Some(thread),
-            TranscriptEvent::Draft(text, images, cites) => {
+            TranscriptEvent::Draft(text, images, cites, reply) => {
                 if let Some(t) = self.state.thread_mut(thread)
-                    && (t.draft != *text || t.draft_images != *images || t.draft_cites != *cites)
+                    && (t.draft != *text
+                        || t.draft_images != *images
+                        || t.draft_cites != *cites
+                        || t.draft_reply != *reply)
                 {
                     t.draft = text.clone();
                     t.draft_images = images.clone();
                     t.draft_cites = cites.clone();
+                    t.draft_reply = reply.clone();
                     self.save();
                     // a settled thread's draft shows at the top of the sidebar
                     cx.notify();
@@ -1002,14 +1007,37 @@ impl Root {
             });
             self.lightbox = Some((video.into(), sub));
         } else {
-            let lightbox = cx.new(|cx| crate::viewer::lightbox::Lightbox::new(path, cx));
-            let sub = cx.subscribe(&lightbox, |r, _, _: &crate::viewer::lightbox::Close, cx| {
+            use crate::viewer::lightbox::{Close, Drawn, Lightbox};
+            let editable = self.attached(&path, cx);
+            let lightbox = cx.new(|cx| Lightbox::new(path, editable, cx));
+            let closed = cx.subscribe(&lightbox, |r, _, _: &Close, cx| {
                 r.lightbox = None;
                 cx.notify();
             });
-            self.lightbox = Some((lightbox.into(), sub));
+            let drawn = cx.subscribe(&lightbox, |r, _, e: &Drawn, cx| {
+                r.swap_image(&e.from, &e.to, cx)
+            });
+            self.lightbox = Some((lightbox.into(), Subscription::join(closed, drawn)));
         }
         cx.notify();
+    }
+
+    /// Whether an image waits in a prompt box, where drawing on it changes what gets sent.
+    fn attached(&self, path: &Path, cx: &gpui::App) -> bool {
+        self.composer.read(cx).holds(path)
+            || self
+                .views
+                .values()
+                .any(|v| matches!(v, View::Structured(t) if t.read(cx).holds(path)))
+    }
+
+    fn swap_image(&mut self, from: &Path, to: &Path, cx: &mut Context<Self>) {
+        self.composer.update(cx, |c, cx| c.swap_image(from, to, cx));
+        for v in self.views.values() {
+            if let View::Structured(t) = v {
+                t.update(cx, |t, cx| t.swap_image(from, to, cx));
+            }
+        }
     }
 
     pub(crate) fn open_thread(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {

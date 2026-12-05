@@ -118,6 +118,11 @@ const FILES: &[(&str, &[u8])] = files!(
     "icons/arrow-right.svg",
     "icons/folder-plus.svg",
     "icons/copy.svg",
+    "icons/reply.svg",
+    "icons/arrow-up-right.svg",
+    "icons/type.svg",
+    "icons/eraser.svg",
+    "icons/undo-2.svg",
     "icons/mouse-pointer-click.svg",
     "brand/opencode.svg",
     "brand/grok.svg",
@@ -146,6 +151,8 @@ const FILES: &[(&str, &[u8])] = files!(
     "caption/close.svg",
 );
 
+pub(crate) const SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/Geist-SemiBold.ttf");
+
 /// Inter for the interface, Geist and Geist Mono as zeron ships them, and the Tauri app's
 /// JetBrains Mono Nerd Font for the terminal, converted from woff2 since GPUI loads TrueType.
 const FONTS: &[&[u8]] = &[
@@ -156,7 +163,7 @@ const FONTS: &[&[u8]] = &[
     include_bytes!("../assets/fonts/Inter-Italic.ttf"),
     include_bytes!("../assets/fonts/Geist.ttf"),
     include_bytes!("../assets/fonts/Geist-Medium.ttf"),
-    include_bytes!("../assets/fonts/Geist-SemiBold.ttf"),
+    SEMIBOLD,
     include_bytes!("../assets/fonts/Geist-Bold.ttf"),
     include_bytes!("../assets/fonts/Geist-Italic.ttf"),
     include_bytes!("../assets/fonts/GeistMono.ttf"),

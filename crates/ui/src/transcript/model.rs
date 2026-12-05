@@ -7,9 +7,12 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use hyprspace_proto::run::RunFile;
-use hyprspace_proto::{Answer, Prompt, RunEvent, RunStatus, Task, Tool};
+use hyprspace_proto::{Answer, Prompt, RunEvent, RunStatus, Task, TaskKind, Tool};
 
 use crate::markdown::{self, Block};
+
+/// The line a run the app closed on ends with. The phone writes the same words.
+pub const CUT: &str = "The app closed before this run finished.";
 
 pub enum Item {
     User {
@@ -180,6 +183,8 @@ pub struct Transcript {
     pub context: Option<(u64, u64)>,
     pub compacting: bool,
     pub background: Vec<Task>,
+    /// Since when the agent has had no run live but background work going.
+    waiting: Option<Instant>,
     pub goal: Option<hyprspace_proto::Goal>,
     last: Option<RunStatus>,
     failed: bool,
@@ -190,6 +195,22 @@ pub struct Transcript {
 impl Transcript {
     pub fn running(&self) -> bool {
         self.run.is_some()
+    }
+
+    /// Milliseconds the agent has waited on background work since its run ended.
+    pub fn waiting(&self) -> Option<u64> {
+        self.waiting
+            .filter(|_| self.run.is_none())
+            .map(|t| t.elapsed().as_millis() as u64)
+    }
+
+    fn look_waiting(&mut self) {
+        let on = self.run.is_none() && self.background.iter().any(|t| t.kind != TaskKind::Subagent);
+        self.waiting = if on {
+            self.waiting.or_else(|| Some(Instant::now()))
+        } else {
+            None
+        };
     }
 
     /// A run or a subagent is live, so timers on screen count.
@@ -310,6 +331,7 @@ impl Transcript {
                 said: false,
             });
         }
+        self.waiting = None;
     }
 
     pub fn answered(&mut self, request: &str, answer: Answer) {
@@ -358,6 +380,11 @@ impl Transcript {
     }
 
     pub fn apply(&mut self, event: RunEvent) {
+        self.take(event);
+        self.look_waiting();
+    }
+
+    fn take(&mut self, event: RunEvent) {
         match event {
             RunEvent::Started {
                 model, thread, cwd, ..
@@ -611,7 +638,7 @@ impl Transcript {
                     *done = Some((false, "The app closed before it finished.".into()));
                 }
             }
-            self.note("The app closed before this run finished.");
+            self.note(CUT);
             self.items.len() - 1
         });
         self.expire();
@@ -808,6 +835,35 @@ mod tests {
             message: "Claude exited.".into(),
         });
         assert!(t.background.is_empty());
+    }
+
+    #[test]
+    fn a_run_that_ends_with_background_work_waits_on_it() {
+        let mut t = Transcript::default();
+        let task = |kind| Task {
+            id: "b1".into(),
+            kind,
+            label: "Dev server".into(),
+            tool: None,
+        };
+        t.prompt(&Prompt::text("go"));
+        t.apply(RunEvent::Background {
+            tasks: vec![task(TaskKind::Command)],
+        });
+        assert_eq!(t.waiting(), None);
+        t.apply(RunEvent::Finished {
+            status: RunStatus::Done,
+            ms: 0,
+            text: String::new(),
+            error: None,
+        });
+        assert!(t.waiting().is_some_and(|ms| ms < 1000));
+        t.apply(RunEvent::Background { tasks: Vec::new() });
+        assert_eq!(t.waiting(), None);
+        t.apply(RunEvent::Background {
+            tasks: vec![task(TaskKind::Subagent)],
+        });
+        assert_eq!(t.waiting(), None);
     }
 
     #[test]
