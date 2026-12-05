@@ -80,6 +80,7 @@ import com.hyprspace.android.net.Checks
 import com.hyprspace.android.net.Conn
 import com.hyprspace.android.net.Pr
 import com.hyprspace.android.net.PrState
+import com.hyprspace.android.net.Review
 import com.hyprspace.android.net.Shelf
 import com.hyprspace.android.net.SnoozeUntil
 import com.hyprspace.android.net.Strain
@@ -777,6 +778,11 @@ private fun PrBadge(pr: Pr) {
         Checks.Pending -> h.busy
         else -> null
     }?.takeIf { open }
+    val reviewed = when (pr.review) {
+        Review.Approved -> R.drawable.ic_check to h.ok
+        Review.ChangesRequested -> R.drawable.ic_x to h.error
+        else -> null
+    }?.takeIf { open }
     Row(
         Modifier
             .clip(RoundedCornerShape(50))
@@ -788,6 +794,7 @@ private fun PrBadge(pr: Pr) {
     ) {
         Icon(painterResource(glyph), null, Modifier.size(11.dp), tint = tint)
         Text("#${pr.number}", fontFamily = Mono, fontSize = 11.sp, color = tint)
+        if (reviewed != null) Icon(painterResource(reviewed.first), null, Modifier.size(10.dp), tint = reviewed.second)
         if (dot != null) Box(Modifier.size(5.dp).clip(CircleShape).background(dot))
     }
 }

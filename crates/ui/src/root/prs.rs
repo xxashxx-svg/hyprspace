@@ -22,11 +22,37 @@ impl Root {
         named.then(|| (cwd, branch.branch.clone()))
     }
 
+    /// The repo whose list holds the thread's pull request: where a linked one is looked up by
+    /// number, else where its branch is looked up by name.
+    fn pr_repo(&self, t: &Thread) -> Option<PathBuf> {
+        match (t.pr, &t.worktree) {
+            (Some(_), Some(w)) => Some(w.repo.clone()),
+            (Some(_), None) => Some(t.cwd().clone()),
+            (None, _) => self.branch_of(t).map(|(repo, _)| repo),
+        }
+    }
+
+    /// Whether the thread's repo has answered a poll yet. Asks once when it hasn't, so a
+    /// thread whose branch turned up after the last poll doesn't wait for the next one.
+    pub(crate) fn prs_known(&mut self, t: &Thread) -> bool {
+        let Some(repo) = self.pr_repo(t) else {
+            return true;
+        };
+        if self.prs.contains_key(&repo) {
+            return true;
+        }
+        if self.pr_asked.insert(repo.clone()) {
+            self.client
+                .send(Command::Folder(FolderCommand::PullRequests { cwd: repo }));
+        }
+        false
+    }
+
     pub(crate) fn poll_prs(&mut self) {
         let mut repos: Vec<PathBuf> = Vec::new();
         for s in self.state.spaces.iter().filter(|s| s.machine.is_none()) {
             for t in s.threads.iter().filter(|t| t.active()) {
-                if let Some((repo, _)) = self.branch_of(t)
+                if let Some(repo) = self.pr_repo(t)
                     && !repos.contains(&repo)
                 {
                     repos.push(repo);
@@ -39,7 +65,23 @@ impl Root {
         }
     }
 
+    /// Links the thread to a pull request by its number, or back to the one its branch finds.
+    pub(crate) fn link_pr(&mut self, id: u64, number: Option<u64>, cx: &mut Context<Self>) {
+        let Some(t) = self.state.thread_mut(id) else {
+            return;
+        };
+        t.pr = number;
+        self.pr_open.remove(&id);
+        self.save();
+        self.poll_prs();
+        cx.notify();
+    }
+
     pub(crate) fn pr_of(&self, t: &Thread) -> Option<&PullRequest> {
+        if let Some(number) = t.pr {
+            let prs = self.prs.get(&self.pr_repo(t)?)?;
+            return prs.iter().find(|p| p.number == number);
+        }
         let (repo, branch) = self.branch_of(t)?;
         let mine = self.prs.get(&repo)?.iter().filter(|p| p.branch == branch);
         let mut mine = mine.peekable();

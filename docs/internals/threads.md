@@ -167,6 +167,22 @@ same branch. A thread whose pull request goes from open to merged while the app 
 unless it's at work or on screen; one that was merged before stays where the user put it. `#` in a
 reply box lists the repo's pull requests and inserts the chosen one's link.
 
+The dock's Changes tab shows the pull request of the thread on screen: its review, its checks one
+by one, and Merge, Ready for review and Run failed checks again. A branch without one gets a form
+to open one, or a box to link one by number when its branch has another name. A linked number is
+saved on the thread and looked up in the same list, so it only finds one of the repo's newest 100.
+
+- **A merge names the repo** (`gh pr merge --repo`). Without it `gh` also deletes or switches the
+  local branch, which fails or surprises in a worktree that has it checked out. Deleting the
+  branch is GitHub's side only.
+- **`gh pr checks` exits non-zero** while checks run or fail and still prints them, so its output
+  is read whatever it exits with.
+- **The list is keyed by repo, not folder.** A worktree's pull requests live under its repo's own
+  checkout, so after the dock changes one from the worktree's folder, the root polls again
+  instead of the engine answering with a list for that folder.
+- **This computer only.** A thread on another computer shows no pull request, and the phone shows
+  the review state but can't merge.
+
 ## The screenshot shortcut
 
 Ctrl+Alt+S, from any app, captures the window in front and attaches it to the thread on screen

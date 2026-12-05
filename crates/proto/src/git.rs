@@ -35,6 +35,74 @@ pub struct PullRequest {
     pub url: String,
     pub state: PrState,
     pub checks: Checks,
+    #[serde(default)]
+    pub review: Review,
+    /// The branch it merges into.
+    #[serde(default)]
+    pub base: String,
+}
+
+/// What its reviewers have decided, as GitHub sums it up.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Review {
+    /// No review asked for and none given.
+    #[default]
+    None,
+    Required,
+    Approved,
+    ChangesRequested,
+}
+
+/// One check on a pull request, with the page that shows its run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Check {
+    pub name: String,
+    pub state: Checks,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MergeMethod {
+    Squash,
+    Merge,
+    Rebase,
+}
+
+impl MergeMethod {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Squash => "Squash",
+            Self::Merge => "Merge commit",
+            Self::Rebase => "Rebase",
+        }
+    }
+}
+
+/// What the app can do to a pull request on GitHub.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "do", rename_all = "camelCase")]
+pub enum PrAction {
+    /// `delete_branch` removes the branch on GitHub, never the local one.
+    Merge {
+        method: MergeMethod,
+        #[serde(rename = "deleteBranch")]
+        delete_branch: bool,
+    },
+    /// A draft becomes ready for review.
+    Ready,
+    /// Runs the failed jobs of its checks again.
+    RerunFailed,
+}
+
+/// A pull request's checks one by one, and the ways its repo lets it merge.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrDetail {
+    pub checks: Vec<Check>,
+    pub methods: Vec<MergeMethod>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

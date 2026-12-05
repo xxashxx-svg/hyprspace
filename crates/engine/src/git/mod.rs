@@ -18,7 +18,7 @@ use std::process::Command;
 pub use checkpoint::{changes as run_changes, snapshot, undo as undo_run};
 pub use commit::{commit, create_pr, file_op, pr_defaults, push};
 pub use prepare::prepare;
-pub use prs::pull_requests;
+pub use prs::{act as pr_act, detail as pr_detail, pull_requests};
 pub use scoped::{base, scoped_diff};
 pub use setup::{clone, create_project_dir, init, init_repo, new_project};
 pub use status::{

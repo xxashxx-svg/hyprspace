@@ -989,6 +989,8 @@ mod tests {
                             url: "https://github.com/a/b/pull/7".into(),
                             state: crate::git::PrState::Open,
                             checks: crate::git::Checks::Failing,
+                            review: crate::git::Review::ChangesRequested,
+                            base: "main".into(),
                         }),
                         fast: Some(true),
                         ask: Some("r".into()),

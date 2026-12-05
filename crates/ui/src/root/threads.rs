@@ -1155,6 +1155,12 @@ impl Root {
                 self.leave(window, cx);
             }
             Action::Worktree(id, action) => self.finish_worktree(id, action, window, cx),
+            Action::PullRequest(id) => {
+                self.open_thread(id, window, cx);
+                self.state.dock.open = true;
+                self.state.dock.show(hyprspace_proto::state::DockTab::Git);
+                self.save();
+            }
             Action::ProjectIcon(space) => self.open_icon_picker(space, at, window, cx),
             Action::RegenerateTitle(thread) => self.regenerate_title(thread, cx),
             Action::OpenIn(opener, space) => {

@@ -34,7 +34,7 @@ use crate::widgets;
 /// A thread's pull request beside its branch: a tag with its state's icon and color and its number,
 /// and while it's open a mark for its checks failing, running or passing. A click opens it.
 fn pr_badge(thread: u64, pr: hyprspace_proto::git::PullRequest) -> AnyElement {
-    use hyprspace_proto::git::{Checks, PrState};
+    use hyprspace_proto::git::{Checks, PrState, Review};
     let (glyph, state, tint) = match pr.state {
         PrState::Open => ("git-pull-request", "Open", colors::tone(163.)),
         PrState::Draft => ("git-pull-request", "Draft", colors::text3()),
@@ -47,6 +47,15 @@ fn pr_badge(thread: u64, pr: hyprspace_proto::git::PullRequest) -> AnyElement {
         Checks::Pending if open => (Some(colors::busy()), ", checks running"),
         Checks::Passing if open => (None, ", checks passed"),
         _ => (None, ""),
+    };
+    let review = crate::dock::review_words(pr.review)
+        .filter(|_| open)
+        .map(|r| format!(", {}", r.to_lowercase()))
+        .unwrap_or_default();
+    let reviewed = match pr.review {
+        Review::Approved if open => Some(("check", colors::ok())),
+        Review::ChangesRequested if open => Some(("x", colors::error())),
+        _ => None,
     };
     let url = pr.url.clone();
     div()
@@ -68,8 +77,12 @@ fn pr_badge(thread: u64, pr: hyprspace_proto::git::PullRequest) -> AnyElement {
                 .text_size(px(10.5))
                 .child(format!("#{}", pr.number)),
         )
+        .children(reviewed.map(|(glyph, c)| icon(glyph, 9., c)))
         .children(checks.map(|c| div().ml(px(1.)).size(px(5.)).rounded_full().bg(c)))
-        .tooltip(widgets::tip_text(format!("{state}{says}: {}", pr.title)))
+        .tooltip(widgets::tip_text(format!(
+            "{state}{review}{says}: {}",
+            pr.title
+        )))
         .on_click(move |_: &gpui::ClickEvent, _, cx| {
             cx.stop_propagation();
             cx.open_url(&url);
@@ -580,6 +593,9 @@ impl Root {
             });
         }
         let mirrored = space.is_some_and(|s| s.machine.is_some());
+        if !mirrored && !t.cwd().as_os_str().is_empty() {
+            menu.push(MenuEntry::item("Pull request", Action::PullRequest(id)));
+        }
         if let Some(w) = t.worktree.as_ref().filter(|_| !mirrored) {
             menu.push(MenuEntry::Sub {
                 label: "Worktree".into(),

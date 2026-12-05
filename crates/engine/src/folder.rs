@@ -227,6 +227,46 @@ fn run(cmd: FolderCommand, lock: &Mutex<()>) -> Vec<FolderEvent> {
             let prs = git::pull_requests(&cwd);
             vec![FolderEvent::PullRequests { cwd, prs }]
         }
+        FolderCommand::PrDefaults { cwd } => {
+            let result = git::pr_defaults(&cwd);
+            vec![FolderEvent::PrDefaults { cwd, result }]
+        }
+        FolderCommand::CreatePr {
+            cwd,
+            title,
+            body,
+            base,
+            draft,
+        } => {
+            let result = {
+                let _g = git_lock();
+                git::create_pr(&cwd, &title, &body, &base, draft, true)
+            }
+            .map(|url| format!("Opened {url}"));
+            vec![FolderEvent::PrDone { cwd, result }]
+        }
+        FolderCommand::PrDetail { cwd, number } => {
+            let detail = git::pr_detail(&cwd, number);
+            vec![FolderEvent::PrDetail {
+                cwd,
+                number,
+                detail,
+            }]
+        }
+        FolderCommand::Pr {
+            cwd,
+            number,
+            action,
+        } => {
+            let result = match git::pull_requests(&cwd)
+                .into_iter()
+                .find(|p| p.number == number)
+            {
+                Some(pr) => git::pr_act(&cwd, &pr, action),
+                None => Err(format!("Couldn't find pull request #{number}.")),
+            };
+            vec![FolderEvent::PrDone { cwd, result }]
+        }
         FolderCommand::Branches { cwd } => {
             let branches = git::branches(&cwd);
             vec![FolderEvent::Branches { cwd, branches }]
