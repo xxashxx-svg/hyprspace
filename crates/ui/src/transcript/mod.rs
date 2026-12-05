@@ -46,8 +46,8 @@ use crate::input::{InputEvent, TextInput};
 use crate::zoom::px;
 pub use delegated::Child as Delegate;
 pub use from::Sender;
-pub use model::Status;
-use model::{Item, Transcript};
+use model::Item;
+pub use model::{Status, Transcript};
 
 pub(crate) use commands::for_phone as phone_commands;
 

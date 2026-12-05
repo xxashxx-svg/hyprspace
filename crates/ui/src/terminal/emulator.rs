@@ -783,32 +783,4 @@ mod tests {
         e.feed(&bytes[1..]);
         assert_eq!(e.row_text(0), "é");
     }
-
-    #[test]
-    #[ignore = "a measurement: cargo test --release -p hyprspace-ui perf_ -- --ignored --nocapture"]
-    fn perf_terminal_output_and_snapshots() {
-        let mut chunk = Vec::new();
-        for i in 0..400 {
-            chunk.extend_from_slice(
-                format!("\x1b[32m{i:>5}\x1b[0m compiling crate number {i} with some words\r\n")
-                    .as_bytes(),
-            );
-        }
-        let mut e = emu(160, 48);
-        let rounds = 200;
-        let t = std::time::Instant::now();
-        for _ in 0..rounds {
-            e.feed(&chunk);
-        }
-        let mb = (chunk.len() * rounds) as f64 / 1e6;
-        let rate = mb / t.elapsed().as_secs_f64();
-        let t = std::time::Instant::now();
-        for _ in 0..100 {
-            std::hint::black_box(e.lines(&Marks::default()));
-        }
-        let snapshot = t.elapsed() / 100;
-        eprintln!("terminal: {rate:.0} MB/s parsed, {snapshot:?} per 160x48 snapshot");
-        assert!(rate > 20., "parsing fell to {rate:.1} MB/s");
-        assert!(snapshot < std::time::Duration::from_millis(2));
-    }
 }

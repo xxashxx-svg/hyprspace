@@ -41,6 +41,14 @@ mod zoom;
 pub use assets::Assets;
 pub use root::Root;
 
+/// What `crates/bench` times. Nothing else reads it.
+#[doc(hidden)]
+pub mod bench {
+    pub use crate::markdown::{Stream, parse};
+    pub use crate::terminal::{Emulator, Marks};
+    pub use crate::transcript::Transcript;
+}
+
 /// Binds the app's keys. Call once before opening the window.
 pub fn init(cx: &mut gpui::App) {
     assets::load_fonts(cx);

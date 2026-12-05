@@ -3102,6 +3102,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "hyprspace-bench"
+version = "0.24.56"
+dependencies = [
+ "hyprspace-engine",
+ "hyprspace-harness",
+ "hyprspace-proto",
+ "hyprspace-syntax",
+ "hyprspace-ui",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "hyprspace-engine"
 version = "0.24.56"
 dependencies = [

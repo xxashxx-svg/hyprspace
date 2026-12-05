@@ -11,6 +11,7 @@ members = [
     "crates/theme",
     "crates/ui",
     "crates/update",
+    "crates/bench",
     "apps/hyprspace",
 ]
 # The Android app is its own Gradle project, not part of this workspace.
