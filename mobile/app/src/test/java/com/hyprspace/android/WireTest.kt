@@ -43,6 +43,7 @@ class WireTest {
         assertEquals(1L, board.threads[0].parent)
         assertEquals(true, board.threads[0].fast)
         assertEquals("r", board.threads[0].ask)
+        assertEquals(12L, board.threads[0].waiting)
         assertEquals(8, board.theme.dark.syntax.size)
         val entries = (all[3] as Down.Transcript).entries
         val tools = entries.filterIsInstance<Entry.Run>().map { it.event }.filterIsInstance<RunEvent.ToolCall>().map { it.tool }

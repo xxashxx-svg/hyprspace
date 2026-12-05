@@ -112,6 +112,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hyprspace.android.R
 import com.hyprspace.android.model.AgentState
+import com.hyprspace.android.model.CUT
 import com.hyprspace.android.model.Fold
 import com.hyprspace.android.model.Item
 import com.hyprspace.android.model.PLAN
@@ -119,11 +120,14 @@ import com.hyprspace.android.model.QUESTION
 import com.hyprspace.android.model.TODO
 import com.hyprspace.android.model.counts
 import com.hyprspace.android.model.doing as doingNow
+import com.hyprspace.android.model.excerpt
 import com.hyprspace.android.model.folds
 import com.hyprspace.android.model.input
 import com.hyprspace.android.model.label
+import com.hyprspace.android.model.pickedUp
 import com.hyprspace.android.model.special
 import com.hyprspace.android.model.summary
+import com.hyprspace.android.model.withReply
 import com.hyprspace.android.net.Answer
 import com.hyprspace.android.net.Slash
 import com.hyprspace.android.net.BgTask
@@ -262,6 +266,7 @@ fun Chat(
     var stopping by remember { mutableStateOf(false) }
     LaunchedEffect(working) { if (!working) stopping = false }
     var draft by rememberSaveable { mutableStateOf(kept) }
+    var replying by rememberSaveable { mutableStateOf<String?>(null) }
     val keep by rememberUpdatedState(onKeep)
     LaunchedEffect(draft) {
         delay(400)
@@ -325,7 +330,10 @@ fun Chat(
         it is Item.Approval && it.answer == null && !it.expired && it.request !in answered &&
             special(it.tool).let { s -> s != QUESTION && s != PLAN }
     }
-    val send: (String, List<String>) -> Unit = { text, images ->
+    val send: (String, List<String>) -> Unit = { typed, images ->
+        val said = replying?.takeIf { !typed.trimStart().startsWith("/") }
+        if (said != null) replying = null
+        val text = withReply(said, typed)
         // while it works, the computer queues the message for when the run ends
         val queued = working && extras != null && !denies
         // a command may never become a message, so it shows once the computer says what it did
@@ -380,6 +388,7 @@ fun Chat(
                                 end = ending[s.key],
                                 timed = ending[s.key]?.key in timed,
                                 fork = onFork?.let { f -> owner[s.key]?.takeIf { !working }?.let { u -> { f(u.at, u.text) } } },
+                                reply = (s.item as? Item.Reply)?.let { r -> { replying = excerpt(r.text) } },
                             )
                         }
                     }
@@ -445,6 +454,7 @@ fun Chat(
                 onRemove = extras.onUnqueue,
             )
         }
+        replying?.let { said -> ReplyingTo(said) { replying = null } }
         Composer(
             draft = draft,
             onDraft = { draft = it },
@@ -477,10 +487,12 @@ private fun One(
     end: Item.Finished?,
     fork: (() -> Unit)? = null,
     timed: Boolean = false,
+    reply: (() -> Unit)? = null,
 ) {
     val h = LocalHues.current
+    val picked = (item as? Item.User)?.let { pickedUp(it.text) }
     when (item) {
-        is Item.User -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        is Item.User -> if (picked != null) PickedUp(picked, item.text) else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             Column(
                 Modifier
                     .widthIn(max = 320.dp)
@@ -497,7 +509,7 @@ private fun One(
         }
         is Item.Reply -> Column {
             Markdown(revealed(item.key, item.text, live))
-            if (end != null && !live) Foot(item.text, end, fork, showTime = !timed)
+            if (end != null && !live) Foot(item.text, end, fork, reply, showTime = !timed)
         }
         is Item.Thinking -> Thought(item.text)
         is Item.Call -> CallLine(item)
@@ -518,7 +530,58 @@ private fun One(
             Text(item.message, style = MaterialTheme.typography.bodyMedium, color = h.text1)
         }
         is Item.Finished -> TurnEnd(item)
-        is Item.Note -> Text(item.text, style = MaterialTheme.typography.bodySmall, color = h.text3)
+        is Item.Note -> if (item.text == CUT) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(painterResource(R.drawable.ic_circle_alert), null, Modifier.size(14.dp), tint = h.busy)
+                Text(item.text, style = MaterialTheme.typography.bodySmall, color = h.busy)
+            }
+        } else {
+            Text(item.text, style = MaterialTheme.typography.bodySmall, color = h.text3)
+        }
+    }
+}
+
+/** A message the desktop sent to carry a cut-off run on, folded to a line since nobody typed it. */
+@Composable
+private fun PickedUp(label: String, text: String) {
+    val h = LocalHues.current
+    var open by rememberSaveable(text) { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        FoldHead(label, open) { open = !open }
+        if (open) {
+            Text(text.trim(), Modifier.padding(start = 26.dp), style = MaterialTheme.typography.bodySmall, color = h.text3)
+        }
+    }
+}
+
+/** Over the box while the next message answers a reply: which one, and a way to stop. */
+@Composable
+private fun ReplyingTo(said: String, onDrop: () -> Unit) {
+    val h = LocalHues.current
+    val host = LocalView.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .padding(top = 6.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(h.ink(0.045f))
+            .padding(start = 12.dp, end = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(painterResource(R.drawable.ic_reply), null, Modifier.size(14.dp), tint = h.text2)
+        Text("Replying to", style = MaterialTheme.typography.bodySmall, color = h.text2)
+        Text(said, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = h.text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Box(
+            Modifier.size(36.dp).clip(CircleShape).clickableQuiet {
+                host.feel(Feel.Tap)
+                onDrop()
+            },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(painterResource(R.drawable.ic_x), "Stop replying", Modifier.size(14.dp), tint = h.text3)
+        }
     }
 }
 
@@ -640,11 +703,22 @@ private data class Pending(
 
 /** Under the reply that ends a run: copy it, and how long the run took when it finished well. */
 @Composable
-private fun Foot(text: String, end: Item.Finished, fork: (() -> Unit)?, showTime: Boolean) {
+private fun Foot(text: String, end: Item.Finished, fork: (() -> Unit)?, reply: (() -> Unit)?, showTime: Boolean) {
     val h = LocalHues.current
     val host = LocalView.current
     Row(Modifier.padding(top = 6.dp).offset(x = (-8).dp), verticalAlignment = Alignment.CenterVertically) {
         Copy(text)
+        if (reply != null) {
+            Box(
+                Modifier.size(36.dp).clip(CircleShape).clickableQuiet {
+                    host.feel(Feel.Tap)
+                    reply()
+                },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(painterResource(R.drawable.ic_reply), "Reply to this", Modifier.size(16.dp), tint = h.text3)
+            }
+        }
         if (fork != null) {
             Box(
                 Modifier.size(36.dp).clip(CircleShape).clickableQuiet {

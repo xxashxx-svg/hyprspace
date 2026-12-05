@@ -432,6 +432,8 @@ data class BoardThread(
     val fast: Boolean? = null,
     /** The tool approval it waits on, which a plain allow or deny answers. */
     val ask: String? = null,
+    /** Its run ended but work it started in the background still runs: since when, unix ms. */
+    val waiting: Long? = null,
 )
 
 @Serializable

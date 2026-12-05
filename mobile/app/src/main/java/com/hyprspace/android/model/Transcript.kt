@@ -250,7 +250,7 @@ class Transcript {
         running = false
         expire()
         stopAgents()
-        items += Item.Note(key(), "The app closed before this run finished.")
+        items += Item.Note(key(), CUT)
     }
 
     // an approval left open when its run ended can't be answered any more

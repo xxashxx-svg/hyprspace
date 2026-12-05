@@ -488,7 +488,7 @@ private fun Threads(
     fun bringBack(t: BoardThread) {
         if (host.felt(onSettle(t.id, false))) hide(t) else resets[t.id] = (resets[t.id] ?: 0) + 1
     }
-    val now = ticking(b.threads.any { it.since != null })
+    val now = ticking(b.threads.any { it.since != null || it.waiting != null })
     LazyColumn(Modifier.fillMaxSize().clipToBounds(), state = list, contentPadding = PaddingValues(top = 4.dp, bottom = 110.dp)) {
         items(rows, key = { it.key }) { r ->
             when (r) {
@@ -616,12 +616,24 @@ private fun ChildRow(t: BoardThread, last: Boolean, now: Long, selected: Boolean
             t.status == BoardStatus.Waiting -> Text("Needs you", style = MaterialTheme.typography.bodySmall, color = h.waiting)
             t.status == BoardStatus.Failed -> Text("Failed", style = MaterialTheme.typography.bodySmall, color = h.error)
             since != null -> Text(elapsed((now - since) / 1000), fontFamily = Mono, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = h.busy)
+            t.waiting != null -> WaitingOn(t.waiting, now)
             t.touched > 0 -> Text(ago(t.touched, now), style = MaterialTheme.typography.bodySmall, color = h.text3)
         }
         if (t.status == BoardStatus.Done) {
             Spacer(Modifier.width(6.dp))
             StatusMark(t.status)
         }
+    }
+}
+
+/** The run ended but background work it started still runs, as the desktop's sidebar says it. */
+@Composable
+private fun WaitingOn(since: Long, now: Long) {
+    val h = LocalHues.current
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Icon(painterResource(R.drawable.ic_clock), null, Modifier.size(12.dp), tint = h.text2)
+        Text("Waiting", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = h.text2)
+        Text(elapsed(((now - since) / 1000).coerceAtLeast(0)), fontFamily = Mono, fontSize = 11.sp, color = h.text2)
     }
 }
 
@@ -689,6 +701,8 @@ private fun ThreadRow(
             val since = t.since
             if (since != null) {
                 Text(elapsed((now - since) / 1000), fontFamily = Mono, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = h.busy)
+            } else if (t.waiting != null) {
+                WaitingOn(t.waiting, now)
             } else if (t.touched > 0) {
                 Text(ago(t.touched, now), style = MaterialTheme.typography.bodySmall, color = h.text3)
             }
