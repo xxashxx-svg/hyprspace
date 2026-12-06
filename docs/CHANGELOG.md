@@ -4,6 +4,16 @@ Release notes for HyprSpace. Written **at ship time** — when you ask to ship, 
 changed since the last release and writes a few user-facing bullets; `deploy.ps1` records them here
 and uses them as the release notes + the in-app "What's new" notification. No per-task bookkeeping.
 
+## 0.24.57 — 2026-12-06
+
+- Open, review and merge pull requests from the dock
+- Issues tab in the dock, and new threads from an issue
+- Search in files with Ctrl+Shift+F
+- See and add MCP servers in Settings
+- Change the app's shortcuts in Settings
+- Split the terminal under a thread in two
+- Claude's tool calls show while they are written
+
 ## 0.24.56 — 2026-12-05
 
 - Reply to a response from a button under it, with a strip over the reply box that stays with the draft
