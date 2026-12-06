@@ -146,7 +146,7 @@ impl Root {
                     Glyph::Icon("square-terminal"),
                     Cmd::ToggleTerminal,
                 )
-                .hint("Control+`"),
+                .hint(crate::keys::hint("terminal", &self.state.keys)),
             );
         }
         out.push(Item::new(
