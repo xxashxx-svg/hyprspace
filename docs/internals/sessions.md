@@ -30,7 +30,9 @@ how Claude is driven.
 
 - **Claude** runs `claude --print --input-format stream-json --output-format stream-json --verbose
   --include-partial-messages --replay-user-messages --permission-prompt-tool stdio`. `--verbose` is
-  required for stream-json output. `can_use_tool` control requests become approvals.
+  required for stream-json output. `can_use_tool` control requests become approvals. A tool call
+  shows while Claude is still writing it: the harness closes the unfinished input JSON and sends
+  the same `Tool` id again as it grows, at most every 120 ms, and the whole call replaces it.
 - **Codex** runs its app-server and talks JSON-RPC over stdio (`thread/start`, `turn/start`,
   `turn/steer`, `turn/interrupt`). Command and file-change approval requests become approvals. A
   file-change request names only its item, so the harness keeps tool items in flight to attach the
@@ -229,7 +231,8 @@ The Codex rows follow its own presets. Codex has no plan mode, so Plan reads and
 ## Journals
 
 Each structured thread appends every prompt, answer and run event to
-`journals/thread-<id>.jsonl`, joining streamed text into one line per reply. After a restart the
+`journals/thread-<id>.jsonl`, joining streamed text into one line per reply and keeping only the
+first and last of a tool call that came in pieces. After a restart the
 transcript replays it through the same calls it uses for live events. The CLI's thread id lands in
 the thread's `Launch.resume` when `Started` arrives, so the next prompt reopens the conversation.
 
