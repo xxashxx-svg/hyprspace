@@ -16,3 +16,6 @@
 {"type":"folder","event":{"op":"git","cwd":"/code/app","status":{"root":"/code/app","branch":{"branch":"main","ahead":1,"behind":0,"upstream":true,"isRepo":true},"changes":[{"path":"src/a.rs","status":" M","added":3,"removed":1}]}}}
 {"type":"folder","event":{"op":"gitDone","cwd":"/code/app","result":{"Ok":"Committed"}}}
 {"type":"folder","event":{"op":"diff","cwd":"/code/app","path":"src/a.rs","text":{"Ok":"@@ -1 +1 @@"}}}
+{"type":"folder","event":{"op":"prDefaults","cwd":"/code/app","result":{"Ok":{"head":"fix-login","base":"main","title":"Fix the login","body":"It posted twice.","branches":["main"],"pushed":true,"onDefault":false}}}}
+{"type":"folder","event":{"op":"prDetail","cwd":"/code/app","number":7,"detail":{"checks":[{"name":"check","state":"failing","url":"https://example.com/run/1"}],"methods":["squash","merge","rebase"]}}}
+{"type":"folder","event":{"op":"prDone","cwd":"/code/app","result":{"Ok":"Merged #7"}}}

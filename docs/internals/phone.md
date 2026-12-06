@@ -129,7 +129,8 @@ page shows the same queue and tasks.
 
 A thread's folder is the board's `cwd`. The phone reads it and works its git with the same
 `FolderCommand`s another computer sends, less the ones that change files, add or remove
-worktrees, or open apps (`Bridge::folder`), so a phone commits and pushes but never writes a file.
+worktrees, or open apps (`Bridge::folder`), so a phone commits, pushes, and opens or merges the
+branch's pull request, but never writes a file.
 A phone's requests stay inside the board's thread and space folders, checked after following
 links and `..`; another computer's don't. Images and videos a reply points at come over `Fetch`,
 which answers with a `/media/<token>` link on the bridge's own port. The phone downloads it over

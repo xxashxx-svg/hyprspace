@@ -58,6 +58,8 @@ import com.hyprspace.android.net.FolderCmd
 import com.hyprspace.android.net.FolderEvt
 import com.hyprspace.android.net.GitChange
 import com.hyprspace.android.net.GitState
+import com.hyprspace.android.net.PrDetail
+import com.hyprspace.android.net.PrState
 import com.hyprspace.android.ui.Feel
 import com.hyprspace.android.ui.LocalHues
 import com.hyprspace.android.ui.Mono
@@ -67,6 +69,9 @@ import com.hyprspace.android.ui.thread.Diff
 import com.hyprspace.android.ui.thread.colorize
 
 private enum class Tab { Changes, Files }
+
+/** The first desktop that opens and merges pull requests for a phone. */
+private const val PULLS = "0.24.57"
 
 /** What the screen shows over its tab: one file's diff, or one file's text. */
 private sealed interface Open {
@@ -85,6 +90,8 @@ fun FilesScreen(app: App, thread: Long, onBack: () -> Unit) {
     var open by remember { mutableStateOf<Open?>(null) }
     var git by remember { mutableStateOf<GitState?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var pulling by remember { mutableStateOf<Pulling>(Pulling.Idle) }
+    var detail by remember { mutableStateOf<PrDetail?>(null) }
     var dir by rememberSaveable { mutableStateOf(cwd) }
     var entries by remember { mutableStateOf<Result<List<DirEntry>>?>(null) }
     var text by remember { mutableStateOf<Result<String>?>(null) }
@@ -102,6 +109,24 @@ fun FilesScreen(app: App, thread: Long, onBack: () -> Unit) {
                     }
                     e.result.err?.let { host.feel(Feel.Fail); app.link.fail(it) }
                 }
+                is FolderEvt.PrDefaults -> if (e.cwd == cwd) {
+                    val d = e.result.ok
+                    pulling = when {
+                        d == null -> Pulling.Idle.also { host.feel(Feel.Fail); app.link.fail(e.result.err.orEmpty()) }
+                        d.onDefault -> Pulling.Idle.also { app.link.say("This is the default branch. A pull request needs a branch of its own.") }
+                        else -> Pulling.Writing(d)
+                    }
+                }
+                is FolderEvt.PrDetail -> if (e.cwd == cwd) detail = e.detail
+                is FolderEvt.PrDone -> if (e.cwd == cwd) {
+                    pulling = Pulling.Idle
+                    e.result.ok?.let {
+                        host.feel(Feel.Done)
+                        if (it.isNotBlank()) app.link.say(it)
+                    }
+                    e.result.err?.let { host.feel(Feel.Fail); app.link.fail(it) }
+                    t?.pr?.let { app.link.folder(FolderCmd.PrDetail(cwd, it.number)) }
+                }
                 is FolderEvt.Dir -> if (e.path == dir) entries = e.entries.ok?.let { Result.success(it) } ?: Result.failure(Exception(e.entries.err))
                 is FolderEvt.File, is FolderEvt.Diff -> {
                     val got = when (e) {
@@ -117,6 +142,13 @@ fun FilesScreen(app: App, thread: Long, onBack: () -> Unit) {
     // the board may land after the screen, and the folder with it
     LaunchedEffect(cwd) { if (dir.isEmpty()) dir = cwd }
     LaunchedEffect(cwd, tab) { if (cwd.isNotEmpty() && tab == Tab.Changes) app.link.folder(FolderCmd.GitStatus(cwd)) }
+    val pr = t?.pr
+    LaunchedEffect(cwd, tab, pr?.number, pr?.checks) {
+        detail = null
+        if (cwd.isNotEmpty() && tab == Tab.Changes && pr != null && (pr.state == PrState.Open || pr.state == PrState.Draft)) {
+            app.link.folder(FolderCmd.PrDetail(cwd, pr.number))
+        }
+    }
     LaunchedEffect(dir, tab) {
         if (dir.isNotEmpty() && tab == Tab.Files) {
             entries = null
@@ -186,6 +218,29 @@ fun FilesScreen(app: App, thread: Long, onBack: () -> Unit) {
                             host.feel(Feel.Fail)
                         }
                     },
+                    pull = {
+                        if (app.link.desktopAtLeast(PULLS)) PullCard(
+                            pr,
+                            detail,
+                            pulling,
+                            onAsk = {
+                                pulling = if (app.link.folder(FolderCmd.PrDefaults(cwd))) Pulling.Asking else Pulling.Idle
+                            },
+                            onCancel = { pulling = Pulling.Idle },
+                            onCreate = { title, d, draft ->
+                                val sent = app.link.folder(FolderCmd.CreatePr(cwd, title, d.body, d.base, draft))
+                                pulling = if (sent) Pulling.Working else Pulling.Idle
+                            },
+                            onAct = { action ->
+                                val number = pr?.number
+                                if (number != null && app.link.folder(FolderCmd.Pr(cwd, number, action))) {
+                                    pulling = Pulling.Working
+                                } else {
+                                    host.feel(Feel.Fail)
+                                }
+                            },
+                        )
+                    },
                 )
                 else -> Browse(
                     entries,
@@ -231,6 +286,7 @@ private fun Changes(
     onOpen: (GitChange) -> Unit,
     onCommit: (String, Boolean) -> Unit,
     onPush: () -> Unit,
+    pull: @Composable () -> Unit,
 ) {
     val h = LocalHues.current
     when {
@@ -248,6 +304,7 @@ private fun Changes(
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     Quiet(if (b.ahead > 0) "Nothing changed. ${b.ahead} commit${if (b.ahead == 1) "" else "s"} to push." else "Nothing changed.")
                 }
+                if (b.branch.isNotEmpty()) pull()
                 if (b.ahead > 0 && b.upstream) {
                     Action(if (busy) "Pushing" else "Push", busy, Modifier.fillMaxWidth().padding(16.dp), onClick = onPush)
                 }
@@ -255,6 +312,7 @@ private fun Changes(
                 LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)) {
                     items(git.changes, key = { it.path }) { c -> ChangeRow(c) { onOpen(c) } }
                 }
+                if (b.branch.isNotEmpty()) pull()
                 CommitBox(busy, canPush = b.upstream, onCommit)
             }
         }
@@ -322,7 +380,7 @@ private fun CommitBox(busy: Boolean, canPush: Boolean, onCommit: (String, Boolea
 }
 
 @Composable
-private fun Action(
+internal fun Action(
     label: String,
     busy: Boolean,
     modifier: Modifier = Modifier,

@@ -30,7 +30,7 @@ class WireTest {
     @Test
     fun readsEveryMessageTheDesktopSends() {
         val all = lines("down.jsonl").map { wire.decodeFromString(Down.serializer(), it) }
-        assertEquals(18, all.size)
+        assertEquals(21, all.size)
         val slashes = all.filterIsInstance<Down.Commands>().single().list
         assertEquals(listOf(null, com.hyprspace.android.net.Agent.Claude), slashes.map { it.agent })
         val board = (all[2] as Down.BoardMsg).board
