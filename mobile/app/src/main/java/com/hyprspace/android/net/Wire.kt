@@ -286,7 +286,61 @@ sealed interface FolderCmd {
 
     @Serializable @SerialName("push")
     data class Push(val cwd: String) : FolderCmd
+
+    /** What a new pull request for the branch would start with. */
+    @Serializable @SerialName("prDefaults")
+    data class PrDefaults(val cwd: String) : FolderCmd
+
+    /** Pushes the branch and opens a pull request for it. */
+    @Serializable @SerialName("createPr")
+    data class CreatePr(val cwd: String, val title: String, val body: String, val base: String, val draft: Boolean) : FolderCmd
+
+    /** One pull request's checks and the ways it can merge. */
+    @Serializable @SerialName("prDetail")
+    data class PrDetail(val cwd: String, val number: Long) : FolderCmd
+
+    @Serializable @SerialName("pr")
+    data class Pr(val cwd: String, val number: Long, val action: PrAction) : FolderCmd
 }
+
+@OptIn(ExperimentalSerializationApi::class)
+@Serializable
+@JsonClassDiscriminator("do")
+sealed interface PrAction {
+    /** [deleteBranch] removes the branch on GitHub, never the one on the computer. */
+    @Serializable @SerialName("merge")
+    data class Merge(val method: MergeMethod, val deleteBranch: Boolean) : PrAction
+
+    @Serializable @SerialName("ready")
+    data object Ready : PrAction
+
+    @Serializable @SerialName("rerunFailed")
+    data object RerunFailed : PrAction
+}
+
+@Serializable
+enum class MergeMethod(val label: String) {
+    @SerialName("squash") Squash("Squash"),
+    @SerialName("merge") Merge("Merge commit"),
+    @SerialName("rebase") Rebase("Rebase"),
+}
+
+@Serializable
+data class PrCheck(val name: String = "", val state: Checks = Checks.None, val url: String = "")
+
+@Serializable
+data class PrDetail(val checks: List<PrCheck> = emptyList(), val methods: List<MergeMethod> = emptyList())
+
+@Serializable
+data class PrDefaults(
+    val head: String = "",
+    val base: String = "",
+    val title: String = "",
+    val body: String = "",
+    val branches: List<String> = emptyList(),
+    val pushed: Boolean = false,
+    val onDefault: Boolean = false,
+)
 
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
@@ -307,6 +361,16 @@ sealed interface FolderEvt {
 
     @Serializable @SerialName("diff")
     data class Diff(val cwd: String, val path: String, val text: Outcome<String>) : FolderEvt
+
+    @Serializable @SerialName("prDefaults")
+    data class PrDefaults(val cwd: String, val result: Outcome<com.hyprspace.android.net.PrDefaults>) : FolderEvt
+
+    @Serializable @SerialName("prDetail")
+    data class PrDetail(val cwd: String, val number: Long, val detail: com.hyprspace.android.net.PrDetail) : FolderEvt
+
+    /** A pull request was made or changed: a line to show, or why it wasn't. */
+    @Serializable @SerialName("prDone")
+    data class PrDone(val cwd: String, val result: Outcome<String>) : FolderEvt
 }
 
 /** The desktop's `Result`, as serde writes it: `{"Ok": value}` or `{"Err": why}`. */

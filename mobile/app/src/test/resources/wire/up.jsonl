@@ -34,6 +34,12 @@
 {"type":"folder","cmd":{"op":"stage","cwd":"/code/app","path":"","stage":true}}
 {"type":"folder","cmd":{"op":"commit","cwd":"/code/app","message":"Fix it","push":true,"stageAll":true}}
 {"type":"folder","cmd":{"op":"push","cwd":"/code/app"}}
+{"type":"folder","cmd":{"op":"prDefaults","cwd":"/code/app"}}
+{"type":"folder","cmd":{"op":"createPr","cwd":"/code/app","title":"Fix the login","body":"It posted twice.","base":"main","draft":true}}
+{"type":"folder","cmd":{"op":"prDetail","cwd":"/code/app","number":7}}
+{"type":"folder","cmd":{"op":"pr","cwd":"/code/app","number":7,"action":{"do":"merge","method":"squash","deleteBranch":false}}}
+{"type":"folder","cmd":{"op":"pr","cwd":"/code/app","number":7,"action":{"do":"ready"}}}
+{"type":"folder","cmd":{"op":"pr","cwd":"/code/app","number":7,"action":{"do":"rerunFailed"}}}
 {"type":"upload","id":1,"data":"/9j/","name":null}
 {"type":"upload","id":2,"data":"aGk=","name":"notes.txt"}
 {"type":"ping"}

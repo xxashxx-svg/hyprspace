@@ -1170,6 +1170,44 @@ mod tests {
                     text: Ok("@@ -1 +1 @@".into()),
                 }),
             },
+            Down::Folder {
+                event: Box::new(FolderEvent::PrDefaults {
+                    cwd: "/code/app".into(),
+                    result: Ok(crate::git::PrDefaults {
+                        head: "fix-login".into(),
+                        base: "main".into(),
+                        title: "Fix the login".into(),
+                        body: "It posted twice.".into(),
+                        branches: vec!["main".into()],
+                        pushed: true,
+                        on_default: false,
+                    }),
+                }),
+            },
+            Down::Folder {
+                event: Box::new(FolderEvent::PrDetail {
+                    cwd: "/code/app".into(),
+                    number: 7,
+                    detail: crate::git::PrDetail {
+                        checks: vec![crate::git::Check {
+                            name: "check".into(),
+                            state: crate::git::Checks::Failing,
+                            url: "https://example.com/run/1".into(),
+                        }],
+                        methods: vec![
+                            crate::git::MergeMethod::Squash,
+                            crate::git::MergeMethod::Merge,
+                            crate::git::MergeMethod::Rebase,
+                        ],
+                    },
+                }),
+            },
+            Down::Folder {
+                event: Box::new(FolderEvent::PrDone {
+                    cwd: "/code/app".into(),
+                    result: Ok("Merged #7".into()),
+                }),
+            },
         ];
         let up = [
             Up::Hello {
@@ -1374,6 +1412,50 @@ mod tests {
             Up::Folder {
                 cmd: FolderCommand::Push {
                     cwd: "/code/app".into(),
+                },
+            },
+            Up::Folder {
+                cmd: FolderCommand::PrDefaults {
+                    cwd: "/code/app".into(),
+                },
+            },
+            Up::Folder {
+                cmd: FolderCommand::CreatePr {
+                    cwd: "/code/app".into(),
+                    title: "Fix the login".into(),
+                    body: "It posted twice.".into(),
+                    base: "main".into(),
+                    draft: true,
+                },
+            },
+            Up::Folder {
+                cmd: FolderCommand::PrDetail {
+                    cwd: "/code/app".into(),
+                    number: 7,
+                },
+            },
+            Up::Folder {
+                cmd: FolderCommand::Pr {
+                    cwd: "/code/app".into(),
+                    number: 7,
+                    action: crate::git::PrAction::Merge {
+                        method: crate::git::MergeMethod::Squash,
+                        delete_branch: false,
+                    },
+                },
+            },
+            Up::Folder {
+                cmd: FolderCommand::Pr {
+                    cwd: "/code/app".into(),
+                    number: 7,
+                    action: crate::git::PrAction::Ready,
+                },
+            },
+            Up::Folder {
+                cmd: FolderCommand::Pr {
+                    cwd: "/code/app".into(),
+                    number: 7,
+                    action: crate::git::PrAction::RerunFailed,
                 },
             },
             Up::Upload {

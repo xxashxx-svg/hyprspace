@@ -340,7 +340,7 @@ pub(crate) static PHONE_CAN: Setting = setting(
     Phone,
     "The app",
     "What it can do",
-    "See your threads, terminals and files, send messages, answer approvals, start threads, and commit and push.",
+    "See your threads, terminals and files, send messages, answer approvals, start threads, commit and push, and open or merge pull requests.",
     "mobile",
     &[],
 );

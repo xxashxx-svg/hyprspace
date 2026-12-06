@@ -837,6 +837,10 @@ impl Phone {
                 | FolderCommand::Stage { .. }
                 | FolderCommand::Commit { .. }
                 | FolderCommand::Push { .. }
+                | FolderCommand::PrDefaults { .. }
+                | FolderCommand::CreatePr { .. }
+                | FolderCommand::PrDetail { .. }
+                | FolderCommand::Pr { .. }
         );
         let hub = self.hub();
         let Some((down, computer)) = hub
@@ -858,7 +862,11 @@ impl Phone {
             | FolderCommand::Diff { cwd, .. }
             | FolderCommand::Stage { cwd, .. }
             | FolderCommand::Commit { cwd, .. }
-            | FolderCommand::Push { cwd } => cwd.clone(),
+            | FolderCommand::Push { cwd }
+            | FolderCommand::PrDefaults { cwd }
+            | FolderCommand::CreatePr { cwd, .. }
+            | FolderCommand::PrDetail { cwd, .. }
+            | FolderCommand::Pr { cwd, .. } => cwd.clone(),
             _ => PathBuf::new(),
         };
         let refusal = tx.clone();
@@ -1442,6 +1450,10 @@ fn refused(cmd: FolderCommand) -> Option<hyprspace_proto::FolderEvent> {
         | FolderCommand::Stage { cwd, .. }
         | FolderCommand::Commit { cwd, .. }
         | FolderCommand::Push { cwd } => FolderEvent::GitDone { cwd, result: no() },
+        FolderCommand::PrDefaults { cwd } => FolderEvent::PrDefaults { cwd, result: no() },
+        FolderCommand::CreatePr { cwd, .. } | FolderCommand::Pr { cwd, .. } => {
+            FolderEvent::PrDone { cwd, result: no() }
+        }
         _ => return None,
     })
 }
