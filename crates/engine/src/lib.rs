@@ -17,6 +17,7 @@ pub mod hooks;
 mod images;
 pub mod journal;
 mod legacy;
+mod mcp;
 mod open;
 mod peers;
 pub mod persist;
@@ -713,6 +714,7 @@ async fn serve(
             }
             Command::Usage(cmd) => usage::handle(cmd, tx.clone()),
             Command::Skills(cmd) => skills::handle(cmd, tx.clone()),
+            Command::Mcp(cmd) => mcp::handle(cmd, tx.clone()),
             Command::Resources => {
                 let roots = roots(&terminals, &structured);
                 let (sampler, tx) = (sampler.clone(), tx.clone());

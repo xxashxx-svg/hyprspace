@@ -59,6 +59,7 @@ pub(crate) enum Tab {
     Phone,
     Computers,
     Skills,
+    Mcp,
     Shortcuts,
     About,
 }
@@ -194,6 +195,12 @@ pub(crate) const TABS: &[Entry] = &[
         icon: "zap",
     },
     Entry {
+        tab: Tab::Mcp,
+        label: "MCP servers",
+        desc: "Tools your agents can call",
+        icon: "plug",
+    },
+    Entry {
         tab: Tab::Shortcuts,
         label: "Shortcuts",
         desc: "Keys and clicks",
@@ -224,6 +231,7 @@ impl Root {
             Tab::Phone => self.phone_page(cx),
             Tab::Computers => self.machines_page(cx),
             Tab::Skills => self.skills_page(window, cx),
+            Tab::Mcp => self.mcp_page(cx),
             Tab::Shortcuts => self.shortcuts_page(),
             Tab::About => self.about(cx),
         };

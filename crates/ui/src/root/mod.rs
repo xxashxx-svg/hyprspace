@@ -257,6 +257,8 @@ pub struct Root {
     pub(crate) limits: Entity<crate::usage::Limits>,
     /// Settings' Skills view (`crate::skills`).
     pub(crate) skills: Entity<crate::skills::Skills>,
+    /// Settings' MCP servers view (`crate::mcp`).
+    pub(crate) mcp: Entity<crate::mcp::Mcp>,
     /// The command palette while it is open (`crate::palette`).
     pub(crate) palette: Option<Entity<crate::palette::Palette>>,
     pub(crate) finding: u64,
@@ -461,6 +463,7 @@ impl Root {
         });
         let limits = cx.new(|cx| crate::usage::Limits::new(client.clone(), cx));
         let skills = cx.new(|_| crate::skills::Skills::new(client.clone()));
+        let mcp = cx.new(|cx| crate::mcp::Mcp::new(client.clone(), cx));
         let updater = cx.new(|cx| crate::update::Updater::new(client.clone(), cx));
         Self {
             client,
@@ -539,6 +542,7 @@ impl Root {
             work,
             limits,
             skills,
+            mcp,
             palette: None,
             finding: 0,
             background_busy: false,
@@ -809,6 +813,7 @@ impl Root {
                 }
                 self.skills.update(cx, |s, cx| s.event(e, window, cx))
             }
+            Event::Mcp(e) => self.mcp.update(cx, |m, cx| m.event(e, cx)),
             Event::AgentUpdate(e) => {
                 let done = matches!(e, hyprspace_proto::AgentUpdateEvent::Done { .. });
                 self.updater.update(cx, |u, cx| u.agent_event(e, cx));
