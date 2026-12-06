@@ -230,6 +230,8 @@ pub enum Command {
     Usage(UsageCommand),
     /// Settings' Skills view (`skills.rs`).
     Skills(SkillCommand),
+    /// Settings' MCP servers view (`mcp.rs`).
+    Mcp(crate::mcp::McpCommand),
     /// A reading for Settings' Resources view, answered with `Event::Resources`.
     Resources,
     /// The ports each session's processes listen on, answered with `Event::Servers`.
@@ -368,6 +370,7 @@ pub enum Event {
     SidebarArt(Result<Option<PathBuf>, String>),
     Usage(UsageEvent),
     Skills(SkillEvent),
+    Mcp(crate::mcp::McpEvent),
     Resources(Resources),
     /// This computer ran short of memory, disk or CPU, or stopped being short.
     Strain(crate::resources::Strain),

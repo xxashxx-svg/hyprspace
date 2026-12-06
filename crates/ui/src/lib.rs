@@ -14,6 +14,7 @@ mod input;
 mod intro;
 mod machines;
 mod markdown;
+mod mcp;
 mod models;
 mod notify;
 mod pace;
