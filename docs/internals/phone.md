@@ -27,7 +27,9 @@ A paired Android phone reaches the desktop app directly, with no server between 
   handed out a new one) or the bridge on another port (an installed copy and a dev copy both
   want 47821). The bridge announces itself over mDNS (`_hyprspace._tcp`, with the certificate's
   fingerprint), and a phone that can't reach any saved address looks for that fingerprint,
-  saves where it is now and connects, with no new pairing. Tailscale addresses don't move, and
+  saves where it is now and connects, with no new pairing. A phone connected through Anywhere
+  looks too, each time its try at the saved addresses fails: the relays answering would
+  otherwise hide a stale address for good. Tailscale addresses don't move, and
   Tailscale only has no announcement.
 - `HYPRSPACE_PHONE_BIND` pins one address, for tests and a test copy on loopback, where Windows
   doesn't ask about the firewall.

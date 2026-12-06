@@ -165,21 +165,7 @@ class Link(private val store: Store, private val scope: CoroutineScope) {
             val why = session(d)
             // nothing answered where it was saved: look for it on the local network, and go
             // straight there if it moved
-            if (unreachable) {
-                val found = finder?.invoke(d.id)
-                if (found != null && (found.port != d.port || !d.hosts.containsAll(found.hosts))) {
-                    store.update { saved ->
-                        saved.copy(desktops = saved.desktops.map {
-                            if (it.id != d.id) it else it.copy(
-                                hosts = (found.hosts + it.hosts).distinct().take(6),
-                                port = found.port,
-                                last = found.hosts.first(),
-                            )
-                        })
-                    }
-                    continue
-                }
-            }
+            if (unreachable && moved(d) != null) continue
             if (why is Conn.Denied) {
                 _conn.value = why
                 return
@@ -192,6 +178,23 @@ class Link(private val store: Store, private val scope: CoroutineScope) {
             withTimeoutOrNull(wait) { nudge.receive() }
             wait = (wait * 2).coerceAtMost(15_000L)
         }
+    }
+
+    /** Where [d] is on the local network now, saved, when that isn't where it was saved. */
+    private suspend fun moved(d: Desktop): Desktop? {
+        val found = finder?.invoke(d.id) ?: return null
+        if (found.port == d.port && d.hosts.containsAll(found.hosts)) return null
+        val now = d.copy(
+            hosts = (found.hosts + d.hosts).distinct().take(6),
+            port = found.port,
+            last = found.hosts.first(),
+        )
+        store.update { saved ->
+            saved.copy(desktops = saved.desktops.map {
+                if (it.id != d.id) it else it.copy(hosts = now.hosts, port = now.port, last = now.last)
+            })
+        }
+        return now
     }
 
     /** One connection, start to end. Returns why it ended. */
@@ -260,14 +263,16 @@ class Link(private val store: Store, private val scope: CoroutineScope) {
             }
             val home = if (s.far && d.hosts.isNotEmpty()) scope.launch {
                 delay(HOME_AFTER)
+                var at = d
                 while (true) {
-                    val near = open(d.order(), d.port, null, trust)
+                    val near = open(at.order(), at.port, null, trust)
                     if (near != null) {
                         handoff = near
                         s.ws.cancel()
                         break
                     }
-                    nudge.receive()
+                    // the relays answering hides a saved address that went stale
+                    at = moved(at) ?: at.also { nudge.receive() }
                 }
             } else null
             try {
