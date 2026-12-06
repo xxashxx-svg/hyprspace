@@ -144,6 +144,7 @@ impl Root {
             .size_full()
             .flex()
             .on_action(cx.listener(Self::toggle_dock))
+            .on_action(cx.listener(Self::search_files))
             .on_action(cx.listener(Self::toggle_terminal))
             .on_drag_move(cx.listener(|r, e: &DragMoveEvent<DockDrag>, _, cx| {
                 let x: f32 = e.event.position.x.into();

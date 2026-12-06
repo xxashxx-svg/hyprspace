@@ -32,6 +32,7 @@ pub enum Cmd {
     ZoomReset,
     GitPanel,
     Issues,
+    SearchFiles,
     Scheme(Scheme),
     Theme(&'static str),
     OpenIn(Opener),
@@ -162,6 +163,15 @@ impl Root {
             Glyph::Icon("circle-dot"),
             Cmd::Issues,
         ));
+        out.push(
+            Item::new(
+                "View",
+                "Search in files",
+                Glyph::Icon("search"),
+                Cmd::SearchFiles,
+            )
+            .hint("Ctrl+Shift+F"),
+        );
         out.push(if dark {
             Item::new(
                 "View",
@@ -458,6 +468,7 @@ impl Root {
             Cmd::ZoomIn => self.zoom_in(&crate::workbench::ZoomIn, window, cx),
             Cmd::ZoomOut => self.zoom_out(&crate::workbench::ZoomOut, window, cx),
             Cmd::ZoomReset => self.zoom_reset(&crate::workbench::ZoomReset, window, cx),
+            Cmd::SearchFiles => self.search_files(&crate::workbench::SearchFiles, window, cx),
             Cmd::GitPanel => {
                 self.state.dock.open = true;
                 self.state.dock.show(DockTab::Git);

@@ -11,6 +11,7 @@ mod home;
 mod issues;
 pub(crate) mod kinds;
 mod pull;
+mod search;
 mod tabs;
 
 use std::path::PathBuf;
@@ -31,6 +32,7 @@ pub use home::Home;
 use issues::IssuesTab;
 use pull::Pull;
 pub(crate) use pull::review_words;
+use search::SearchTab;
 
 pub enum DockEvent {
     /// A file or a diff for the viewer.
@@ -80,6 +82,7 @@ pub struct Dock {
     git: GitTab,
     pull: Pull,
     issues: IssuesTab,
+    search: SearchTab,
     sides: Vec<Side>,
     side: Option<u64>,
     /// The thread the side chats belong to isn't working, so one can be brought back.
@@ -118,6 +121,7 @@ impl Dock {
             git: GitTab::new(cx),
             pull: Pull::new(cx),
             issues: IssuesTab::new(cx),
+            search: SearchTab::new(cx),
             sides: Vec::new(),
             side: None,
             idle: false,
@@ -154,6 +158,7 @@ impl Dock {
             self.git.reset(cx);
             self.pull.reset();
             self.issues.reset();
+            self.search_now(cx);
         }
         if open && (moved || opened) {
             if let Some(f) = self.folder.clone() {
@@ -242,6 +247,12 @@ impl Dock {
             FolderEvent::IssueDone { cwd, result } if Some(cwd) == self.folder.as_ref() => {
                 self.issue_done(result, cx);
             }
+            FolderEvent::Found {
+                cwd,
+                id,
+                hits,
+                more,
+            } if Some(cwd) == self.folder.as_ref() => self.search_found(*id, hits, *more),
             _ => return,
         }
         cx.notify();
@@ -337,6 +348,7 @@ impl Render for Dock {
             (Some(_), Some(DockTab::Files | DockTab::Automations), _) => self.files(cx),
             (Some(_), Some(DockTab::Git), _) => self.git_tab(window, cx),
             (Some(_), Some(DockTab::Issues), _) => self.issues_tab(window, cx),
+            (Some(_), Some(DockTab::Search), _) => self.search_tab(window, cx),
         };
         div()
             .size_full()

@@ -100,6 +100,7 @@ pub(super) const LINES: &[Line] = &[
         "dock",
         line("App", "Files and git", "", &[&[MOD, "Shift", "G"]]),
     ),
+    line("App", "Search in files", "", &[&[MOD, "Shift", "F"]]),
     key(
         "terminal",
         line(

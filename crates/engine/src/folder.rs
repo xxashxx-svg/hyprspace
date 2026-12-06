@@ -88,6 +88,9 @@ impl Folders {
             tokio::task::spawn_blocking(move || watch.set(cwds, tx));
             return;
         }
+        if let FolderCommand::Search { id, .. } = &cmd {
+            crate::search::NEWEST.store(*id, std::sync::atomic::Ordering::Relaxed);
+        }
         let (lock, dir) = (self.git.clone(), self.dir.clone());
         tokio::task::spawn_blocking(move || {
             match &cmd {
@@ -222,6 +225,20 @@ fn run(cmd: FolderCommand, lock: &Mutex<()>) -> Vec<FolderEvent> {
         FolderCommand::Happened { cwd, when } => {
             let items = git::happened(&cwd, &when);
             vec![FolderEvent::Happened { cwd, when, items }]
+        }
+        FolderCommand::Search { cwd, query, id } => {
+            let mut files = list_files(&cwd);
+            files.sort();
+            let newest = (id, &crate::search::NEWEST);
+            match crate::search::search(&cwd, &files, &query, newest) {
+                Some((hits, more)) => vec![FolderEvent::Found {
+                    cwd,
+                    id,
+                    hits,
+                    more,
+                }],
+                None => Vec::new(),
+            }
         }
         FolderCommand::PullRequests { cwd } => {
             let prs = git::pull_requests(&cwd);
