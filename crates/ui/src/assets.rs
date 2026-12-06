@@ -73,6 +73,7 @@ const FILES: &[(&str, &[u8])] = files!(
     "icons/layout-grid.svg",
     "icons/panel-left.svg",
     "icons/panel-right.svg",
+    "icons/columns-2.svg",
     "icons/folder-tree.svg",
     "icons/refresh-cw.svg",
     "icons/file.svg",

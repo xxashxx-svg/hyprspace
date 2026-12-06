@@ -27,6 +27,8 @@ struct Shell {
 pub(crate) struct Drawer {
     shells: Vec<Shell>,
     active: usize,
+    /// A second shell shown next to the active one.
+    beside: Option<SessionId>,
     next: usize,
     pub(crate) open: bool,
 }
@@ -40,6 +42,7 @@ impl Drawer {
         Self {
             shells: Vec::new(),
             active: 0,
+            beside: None,
             next: 1,
             open: true,
         }
@@ -47,6 +50,38 @@ impl Drawer {
 
     fn shown(&self) -> Option<&Shell> {
         self.shells.get(self.active)
+    }
+
+    fn beside(&self) -> Option<&Shell> {
+        let beside = self.beside?;
+        self.shells.iter().find(|s| s.session == beside)
+    }
+
+    fn pick(&mut self, ix: usize) {
+        let Some(picked) = self.shells.get(ix).map(|s| s.session) else {
+            return;
+        };
+        if self.beside == Some(picked) {
+            self.beside = self.shown().map(|s| s.session);
+        }
+        self.active = ix;
+    }
+
+    fn remove(&mut self, session: SessionId) {
+        let Some(ix) = self.shells.iter().position(|s| s.session == session) else {
+            return;
+        };
+        let other = self.beside.take();
+        let shown = self.shown().map(|s| s.session);
+        self.shells.remove(ix);
+        if self.active >= ix && self.active > 0 {
+            self.active -= 1;
+        }
+        // the one left of a pair takes the whole drawer
+        let stays = if other == Some(session) { shown } else { other };
+        if let Some(at) = stays.and_then(|s| self.shells.iter().position(|x| x.session == s)) {
+            self.active = at;
+        }
     }
 }
 
@@ -157,6 +192,21 @@ impl Root {
         }
     }
 
+    /// Splits the drawer with a new shell beside the one shown, or goes back to one.
+    fn split_drawer(&mut self, thread: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(d) = self.work.drawers.get_mut(&thread) else {
+            return;
+        };
+        if d.beside.take().is_none() {
+            let left = d.shown().map(|s| s.session);
+            self.add_shell(thread, None, window, cx);
+            if let Some(d) = self.work.drawers.get_mut(&thread) {
+                d.beside = left;
+            }
+        }
+        self.focus_drawer(thread, window, cx);
+    }
+
     fn focus_drawer(&mut self, thread: u64, window: &mut Window, cx: &mut Context<Self>) {
         let focus = match self.work.drawers.get(&thread) {
             Some(d) if d.open => d.shown().map(|s| s.view.focus_handle(cx)),
@@ -185,12 +235,7 @@ impl Root {
 
     fn forget_shell(&mut self, session: SessionId) {
         self.work.drawers.retain(|_, d| {
-            if let Some(ix) = d.shells.iter().position(|s| s.session == session) {
-                d.shells.remove(ix);
-                if d.active >= ix && d.active > 0 {
-                    d.active -= 1;
-                }
-            }
+            d.remove(session);
             !d.shells.is_empty()
         });
     }
@@ -207,9 +252,8 @@ impl Root {
         }
         for (thread, d) in &self.work.drawers {
             for (ix, s) in d.shells.iter().enumerate() {
-                s.view
-                    .read(cx)
-                    .show(Some(*thread) == on && d.open && ix == d.active);
+                let shown = ix == d.active || d.beside == Some(s.session);
+                s.view.read(cx).show(Some(*thread) == on && d.open && shown);
             }
         }
     }
@@ -241,8 +285,8 @@ impl Root {
             .iter()
             .enumerate()
             .map(|(ix, s)| {
-                let on = ix == d.active;
                 let session = s.session;
+                let on = ix == d.active || d.beside == Some(session);
                 let group: SharedString = format!("drawer-tab-{}", session.0).into();
                 div()
                     .id(("drawer-tab", session.0 as usize))
@@ -288,7 +332,7 @@ impl Root {
                     )
                     .on_click(cx.listener(move |r, _: &ClickEvent, window, cx| {
                         if let Some(d) = r.work.drawers.get_mut(&thread) {
-                            d.active = ix;
+                            d.pick(ix);
                         }
                         r.focus_drawer(thread, window, cx)
                     }))
@@ -347,6 +391,17 @@ impl Root {
                     .child(cwd),
             )
             .child(
+                head_button(("drawer-split", 0), "columns-2", false)
+                    .tooltip(crate::widgets::tip(if d.beside.is_some() {
+                        "Show one terminal"
+                    } else {
+                        "Split with a new terminal"
+                    }))
+                    .on_click(cx.listener(move |r, _: &ClickEvent, window, cx| {
+                        r.split_drawer(thread, window, cx)
+                    })),
+            )
+            .child(
                 head_button(("drawer-close", 0), "x", false)
                     .tooltip(crate::widgets::tip("Hide the terminal"))
                     .on_click(cx.listener(|r, _: &ClickEvent, window, cx| {
@@ -374,14 +429,39 @@ impl Root {
                     .on_drag(DrawerDrag, |_, _, _, cx| cx.new(|_| Nothing)),
             )
             .child(head)
-            .child(
-                div().flex_1().min_h_0().px(px(8.)).pb(px(6.)).child(
-                    shown
-                        .view
-                        .clone()
-                        .cached(StyleRefinement::default().size_full()),
-                ),
-            );
+            .child({
+                let pane = |s: &Shell| {
+                    div().flex_1().min_w_0().h_full().child(
+                        s.view
+                            .clone()
+                            .cached(StyleRefinement::default().size_full()),
+                    )
+                };
+                // the pair keeps its tab order, whichever of the two is active
+                let mut pair = vec![shown];
+                if let Some(b) = d.beside() {
+                    if b.n < shown.n {
+                        pair.insert(0, b);
+                    } else {
+                        pair.push(b);
+                    }
+                }
+                let mut row = div().flex_1().min_h_0().flex().px(px(8.)).pb(px(6.));
+                for (ix, s) in pair.into_iter().enumerate() {
+                    if ix > 0 {
+                        row = row.child(
+                            div()
+                                .flex_none()
+                                .w(px(1.))
+                                .mx(px(6.))
+                                .h_full()
+                                .bg(colors::border1()),
+                        );
+                    }
+                    row = row.child(pane(s));
+                }
+                row
+            });
         div()
             .id("with-drawer")
             .size_full()
