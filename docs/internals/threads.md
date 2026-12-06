@@ -183,6 +183,14 @@ saved on the thread and looked up in the same list, so it only finds one of the 
 - **This computer only.** A thread on another computer shows no pull request, and the phone shows
   the review state but can't merge.
 
+## Issues
+
+The dock's Issues tab lists a repo's open or closed issues through `gh`, reads one, opens one, and
+closes or reopens one. It asks only while the tab is in front, never on a timer. New thread on an
+issue opens the composer holding the issue's number, title and link; the agent reads the rest
+with its own `gh`. `#` lists open issues after the pull requests, and a bare `#` keeps up to half
+its rows for them. The tab is for threads on this computer: on another computer it says so.
+
 ## The screenshot shortcut
 
 Ctrl+Alt+S, from any app, captures the window in front and attaches it to the thread on screen

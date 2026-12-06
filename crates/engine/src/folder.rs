@@ -267,6 +267,30 @@ fn run(cmd: FolderCommand, lock: &Mutex<()>) -> Vec<FolderEvent> {
             };
             vec![FolderEvent::PrDone { cwd, result }]
         }
+        FolderCommand::Issues { cwd, closed } => {
+            let result = git::issues(&cwd, closed);
+            vec![FolderEvent::Issues {
+                cwd,
+                closed,
+                result,
+            }]
+        }
+        FolderCommand::Issue { cwd, number } => {
+            let result = git::issue(&cwd, number);
+            vec![FolderEvent::Issue {
+                cwd,
+                number,
+                result,
+            }]
+        }
+        FolderCommand::CreateIssue { cwd, title, body } => {
+            let result = git::create_issue(&cwd, &title, &body).map(|url| format!("Opened {url}"));
+            vec![FolderEvent::IssueDone { cwd, result }]
+        }
+        FolderCommand::SetIssue { cwd, number, open } => {
+            let result = git::set_issue(&cwd, number, open);
+            vec![FolderEvent::IssueDone { cwd, result }]
+        }
         FolderCommand::Branches { cwd } => {
             let branches = git::branches(&cwd);
             vec![FolderEvent::Branches { cwd, branches }]

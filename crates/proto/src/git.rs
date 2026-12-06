@@ -170,6 +170,34 @@ pub struct PrDefaults {
     pub on_default: bool,
 }
 
+/// An issue as `gh` lists it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Issue {
+    pub number: u64,
+    pub title: String,
+    pub open: bool,
+    pub url: String,
+    pub author: String,
+    pub labels: Vec<String>,
+    pub comments: u32,
+}
+
+/// What an issue says, and what was said under it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IssueDetail {
+    pub body: String,
+    pub notes: Vec<IssueNote>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IssueNote {
+    pub author: String,
+    pub body: String,
+}
+
 /// Everything the "initialize repository" flow asks for.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

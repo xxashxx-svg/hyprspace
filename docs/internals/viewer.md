@@ -16,6 +16,9 @@ open-in all ride `Command::Folder` / `Event::Folder`, each answer naming the pat
   The timed reads that remain (the dock every 30 seconds, the sidebar every minute and every 10
   minutes) only catch what a watcher misses, such as a worktree's branch, which lives in the main
   repo's `.git`.
+- **The dock hears only the answers the root names.** `Root::folder_event` passes a short list of
+  events on to the dock. A new answer the dock should draw goes on that list, or its tab waits
+  forever.
 - **Opening things outside the app** (`engine/src/open.rs`): VS Code or Cursor with
   `--goto file:line:col`, Explorer or Finder for folders, and with a file selected for a file's
   right-click menu. Only paths that exist reach a launcher.

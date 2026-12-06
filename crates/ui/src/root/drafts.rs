@@ -82,6 +82,25 @@ impl Root {
         self.compose(space, window, cx);
     }
 
+    /// A new thread's composer, already holding `text`.
+    pub(crate) fn compose_with(
+        &mut self,
+        space: Option<u64>,
+        text: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.new_thread(space, window, cx);
+        self.load_draft(
+            Some(Draft {
+                text,
+                prefs: self.state.composer.clone(),
+                ..Draft::default()
+            }),
+            cx,
+        );
+    }
+
     pub(crate) fn open_draft(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
         self.flush_draft(cx);
         let Some(draft) = self.state.drafts.iter().find(|d| d.id == id).cloned() else {

@@ -338,6 +338,10 @@ impl Root {
                     self.link_pr(id, *number, cx);
                 }
             }
+            DockEvent::IssueThread(issue) => {
+                let space = self.current_space();
+                self.compose_with(space, crate::dock::issue_prompt(issue), window, cx);
+            }
             DockEvent::EditAutomation(id) => {
                 self.edit_task(*id, cx);
                 self.work.settings = Some(crate::settings::Tab::Scheduled);
@@ -492,6 +496,14 @@ impl Root {
             crate::suggest::set_prs(cwd.clone(), prs, cx);
             self.prs_arrived(cwd.clone(), prs.clone(), cx);
         }
+        if let FolderEvent::Issues {
+            cwd,
+            closed: false,
+            result: Ok(issues),
+        } = &e
+        {
+            crate::suggest::set_issues(cwd.clone(), issues, cx);
+        }
         if let FolderEvent::BranchRenamed { path, from, to } = &e {
             self.branch_renamed(path, from, to, cx);
         }
@@ -536,6 +548,9 @@ impl Root {
                 | FolderEvent::PrDefaults { .. }
                 | FolderEvent::PrDetail { .. }
                 | FolderEvent::PrDone { .. }
+                | FolderEvent::Issues { .. }
+                | FolderEvent::Issue { .. }
+                | FolderEvent::IssueDone { .. }
         ) && self.work.dock.read(cx).machine().is_none()
         {
             self.work.dock.update(cx, |d, cx| d.event(&e, cx));

@@ -4,6 +4,7 @@
 
 mod checkpoint;
 mod commit;
+mod issues;
 mod prepare;
 mod prs;
 mod scoped;
@@ -17,6 +18,7 @@ use std::process::Command;
 
 pub use checkpoint::{changes as run_changes, snapshot, undo as undo_run};
 pub use commit::{commit, create_pr, file_op, pr_defaults, push};
+pub use issues::{create_issue, issue, issues, set_issue};
 pub use prepare::prepare;
 pub use prs::{act as pr_act, detail as pr_detail, pull_requests};
 pub use scoped::{base, scoped_diff};
