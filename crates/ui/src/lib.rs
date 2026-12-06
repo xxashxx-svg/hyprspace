@@ -12,6 +12,7 @@ mod folders;
 mod hover;
 mod input;
 mod intro;
+mod keys;
 mod machines;
 mod markdown;
 mod models;
@@ -46,6 +47,12 @@ pub fn init(cx: &mut gpui::App) {
     assets::load_fonts(cx);
     // Windows' ClearType default fringes light text on dark themes; browsers draw grayscale.
     cx.set_text_rendering_mode(gpui::TextRenderingMode::Grayscale);
+    bind(cx, &keys::Saved::new());
+}
+
+/// Binds every key again, the ones the user changed last so they win.
+pub(crate) fn bind(cx: &mut gpui::App, saved: &keys::Saved) {
+    cx.clear_key_bindings();
     input::bind_keys(cx);
     workbench::bind_keys(cx);
     palette::bind_keys(cx);
@@ -55,4 +62,5 @@ pub fn init(cx: &mut gpui::App) {
     transcript::bind_keys(cx);
     composer::bind_keys(cx);
     sidebar::bind_keys(cx);
+    keys::bind(cx, saved);
 }

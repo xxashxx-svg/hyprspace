@@ -1,12 +1,14 @@
-// Settings, Shortcuts: the keys and clicks the app answers to, read only. Each row matches a real
+// Settings, Shortcuts: the keys and clicks the app answers to. A row made with `key` can be
+// changed here and reads its keys from `crate::keys`; the rest are read only and match a real
 // binding: the palette's and the dock's in `palette/` and `workbench/`, the prompt box's in `input/`,
 // Settings' own in `settings/`, and the terminal's in `terminal/` (its keys and its link click).
 // Change one there, change it here. Settings search reads the same lines.
 
-use gpui::{AnyElement, div, prelude::*};
+use gpui::{AnyElement, Context, div, prelude::*};
 
 use super::controls::{group, keys, row};
 use super::{Root, index};
+use crate::colors;
 use crate::zoom::px;
 
 /// Cmd on macOS, Ctrl elsewhere: GPUI's `secondary`, and the terminal's copy and link keys.
@@ -26,6 +28,8 @@ pub(super) struct Line {
     pub(super) name: &'static str,
     pub(super) desc: &'static str,
     pub(super) keys: &'static [&'static [&'static str]],
+    /// Its id in `crate::keys` when the user can change it. `keys` is then its default.
+    pub(super) id: &'static str,
 }
 
 const fn line(
@@ -39,7 +43,12 @@ const fn line(
         name,
         desc,
         keys,
+        id: "",
     }
+}
+
+const fn key(id: &'static str, line: Line) -> Line {
+    Line { id, ..line }
 }
 
 const COPY: &[&[&str]] = if cfg!(target_os = "macos") {
@@ -54,14 +63,20 @@ const COPY_DESC: &str = if cfg!(target_os = "macos") {
 };
 
 pub(super) const LINES: &[Line] = &[
-    line(
-        "App",
-        "Command palette",
-        "Works in a terminal too.",
-        &[&[MOD, "K"]],
+    key(
+        "palette",
+        line(
+            "App",
+            "Command palette",
+            "Works in a terminal too.",
+            &[&[MOD, "K"]],
+        ),
     ),
     line("App", "Command palette, again", "", &[&[MOD, "Shift", "P"]]),
-    line("App", "Sidebar", "", &[&[MOD, "Shift", "B"]]),
+    key(
+        "sidebar",
+        line("App", "Sidebar", "", &[&[MOD, "Shift", "B"]]),
+    ),
     line(
         "App",
         "Open a thread by its place in the sidebar",
@@ -72,18 +87,27 @@ pub(super) const LINES: &[Line] = &[
         },
         &[&[MOD, "1-9"]],
     ),
-    line(
-        "App",
-        "Next thread waiting on you",
-        "",
-        &[&[MOD, "Shift", "J"]],
+    key(
+        "next-waiting",
+        line(
+            "App",
+            "Next thread waiting on you",
+            "",
+            &[&[MOD, "Shift", "J"]],
+        ),
     ),
-    line("App", "Files and git", "", &[&[MOD, "Shift", "G"]]),
-    line(
-        "App",
-        "Terminal under a structured thread",
-        "",
-        &[&["Ctrl", "`"]],
+    key(
+        "dock",
+        line("App", "Files and git", "", &[&[MOD, "Shift", "G"]]),
+    ),
+    key(
+        "terminal",
+        line(
+            "App",
+            "Terminal under a structured thread",
+            "",
+            &[&["Ctrl", "`"]],
+        ),
     ),
     line(
         "App",
@@ -103,9 +127,9 @@ pub(super) const LINES: &[Line] = &[
         "With the message box empty. It goes back in its place.",
         &[&["\u{2191}"]],
     ),
-    line("App", "Zoom in", "", &[&[MOD, "+"]]),
-    line("App", "Zoom out", "", &[&[MOD, "-"]]),
-    line("App", "Actual size", "", &[&[MOD, "0"]]),
+    key("zoom-in", line("App", "Zoom in", "", &[&[MOD, "+"]])),
+    key("zoom-out", line("App", "Zoom out", "", &[&[MOD, "-"]])),
+    key("zoom-reset", line("App", "Actual size", "", &[&[MOD, "0"]])),
     line(
         "Sidebar",
         "Move through the threads",
@@ -233,11 +257,14 @@ pub(super) const LINES: &[Line] = &[
 ];
 
 impl Root {
-    pub(super) fn shortcuts_page(&self) -> AnyElement {
+    pub(super) fn shortcuts_page(&self, cx: &mut Context<Self>) -> AnyElement {
         let groups = LINES.chunk_by(|a, b| a.section == b.section).map(|lines| {
             let rows = lines
                 .iter()
                 .map(|l| {
+                    if !l.id.is_empty() {
+                        return self.spot(index::line_spot(l), self.key_row(l, cx), false);
+                    }
                     let caps = div()
                         .flex()
                         .items_center()
@@ -252,7 +279,109 @@ impl Root {
             .flex()
             .flex_col()
             .gap(px(28.))
+            .child(
+                div()
+                    .text_size(px(12.5))
+                    .text_color(colors::text3())
+                    .child("Click a shortcut's keys in App to change them."),
+            )
             .children(groups)
             .into_any_element()
+    }
+
+    fn key_row(&self, l: &Line, cx: &mut Context<Self>) -> AnyElement {
+        let id = l.id;
+        let saved = &self.state.keys;
+        let waiting = self.settings.rebinding == Some(id);
+        let note = self
+            .settings
+            .key_note
+            .as_ref()
+            .filter(|(k, _)| *k == id)
+            .map(|(_, n)| n.clone());
+        let desc = match note {
+            Some(n) => n,
+            None if waiting => "Press the new keys. Esc keeps the old ones.".to_string(),
+            None => l.desc.to_string(),
+        };
+        let caps = crate::keys::caps(&crate::keys::stroke(id, saved));
+        let caps: Vec<&str> = caps.iter().map(String::as_str).collect();
+        let chord = div()
+            .id(("key", LINES.iter().position(|x| x.id == id).unwrap_or(0)))
+            .flex()
+            .items_center()
+            .h(px(30.))
+            .px(px(6.))
+            .rounded(px(7.))
+            .cursor_pointer()
+            .hover(|s| s.bg(colors::ink(0.06)))
+            .when(waiting, |d| {
+                d.bg(colors::ink(0.08))
+                    .text_size(px(12.5))
+                    .text_color(colors::text2())
+                    .child("Press keys")
+            })
+            .when(!waiting, |d| d.child(keys(&caps)))
+            .on_click(cx.listener(move |r, _, _, cx| {
+                r.settings.rebinding = (!waiting).then_some(id);
+                r.settings.key_note = None;
+                cx.notify();
+            }));
+        let reset = crate::keys::changed(id, saved).then(|| {
+            crate::widgets::button(
+                (
+                    "key-reset",
+                    LINES.iter().position(|x| x.id == id).unwrap_or(0),
+                ),
+                "Reset",
+            )
+            .on_click(cx.listener(move |r, _, _, cx| {
+                r.state.keys.remove(id);
+                r.settings.rebinding = None;
+                r.settings.key_note = None;
+                r.save();
+                crate::bind(cx, &r.state.keys);
+                cx.notify();
+            }))
+        });
+        let control = div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .children(reset)
+            .child(chord);
+        row(l.name, desc, control)
+    }
+
+    /// A keystroke while a shortcut waits for its new keys. True when it was taken here.
+    pub(crate) fn rebind(&mut self, k: &gpui::Keystroke, cx: &mut Context<Self>) -> bool {
+        let Some(id) = self.settings.rebinding else {
+            return false;
+        };
+        cx.notify();
+        if k.key == "escape" && !k.modifiers.modified() {
+            self.settings.rebinding = None;
+            self.settings.key_note = None;
+            return true;
+        }
+        let Some(keys) = crate::keys::pressed(k) else {
+            self.settings.key_note =
+                Some((id, "Hold Ctrl, Alt or Cmd, or use a function key.".into()));
+            return true;
+        };
+        if crate::keys::taken(k, id, &self.state.keys, cx) {
+            let caps = crate::keys::caps(k).join("+");
+            self.settings.key_note = Some((id, format!("{caps} is already in use.")));
+            return true;
+        }
+        self.state.keys.insert(id.to_string(), keys);
+        if !crate::keys::changed(id, &self.state.keys) {
+            self.state.keys.remove(id);
+        }
+        self.settings.rebinding = None;
+        self.settings.key_note = None;
+        self.save();
+        crate::bind(cx, &self.state.keys);
+        true
     }
 }

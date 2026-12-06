@@ -401,7 +401,13 @@ impl Root {
         let weak = cx.entity().downgrade();
         subs.push(cx.intercept_keystrokes(move |e, _, cx| {
             let held = e.keystroke.modifiers.secondary();
-            let _ = weak.update(cx, |r, cx| r.spoil_hold(held, cx));
+            let took = weak.update(cx, |r, cx| {
+                r.spoil_hold(held, cx);
+                r.rebind(&e.keystroke, cx)
+            });
+            if took.unwrap_or(false) {
+                cx.stop_propagation();
+            }
         }));
         // dictation tools can leave the modifier down after they paste and hand focus back
         subs.push(cx.observe_window_activation(window, |r, window, cx| {
@@ -984,6 +990,9 @@ impl Root {
         let seen = self.state.seen_version.clone();
         let checks = self.state.agent_checks;
         self.updater.update(cx, |u, _| u.set_agent_checks(checks));
+        if !self.state.keys.is_empty() {
+            crate::bind(cx, &self.state.keys);
+        }
         let updated = self.updater.update(cx, |u, cx| u.launched_after(&seen, cx));
         if updated {
             self.state.seen_version = crate::update::VERSION.into();

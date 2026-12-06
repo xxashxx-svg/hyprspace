@@ -54,16 +54,17 @@ const SCHEMES: [(Scheme, &str); 3] = [
     (Scheme::System, "Match the system"),
 ];
 
-/// Shortcuts that exist in this app, written the Windows way.
-const SHORTCUTS: [(&str, &str); 8] = [
-    ("Ctrl+K", "Command palette"),
-    ("Ctrl+Shift+P", "Command palette, too"),
-    ("Ctrl+1-9", "Open a thread by its place"),
-    ("Ctrl+Shift+J", "Next thread waiting on you"),
-    ("Ctrl+Shift+G", "Files and git"),
-    ("Ctrl+F", "Find in threads, terminals and Settings"),
-    ("Ctrl+click", "Open a path from a terminal"),
-    ("Esc", "Leave Settings"),
+/// Shortcuts that exist in this app, written the Windows way. One with an id in `crate::keys`
+/// shows the keys the user gave it.
+const SHORTCUTS: [(&str, &str, &str); 8] = [
+    ("Ctrl+K", "Command palette", "palette"),
+    ("Ctrl+Shift+P", "Command palette, too", ""),
+    ("Ctrl+1-9", "Open a thread by its place", ""),
+    ("Ctrl+Shift+J", "Next thread waiting on you", "next-waiting"),
+    ("Ctrl+Shift+G", "Files and git", "dock"),
+    ("Ctrl+F", "Find in threads, terminals and Settings", ""),
+    ("Ctrl+click", "Open a path from a terminal", ""),
+    ("Esc", "Leave Settings", ""),
 ];
 
 struct Topic {
@@ -638,14 +639,18 @@ impl Root {
                 r.no_project(window, cx);
                 r.finish_intro(cx);
             }));
-        let shortcuts = SHORTCUTS.iter().map(|(k, what)| {
+        let shortcuts = SHORTCUTS.iter().map(|(k, what, id)| {
+            let k = match *id {
+                "" => k.to_string(),
+                id => crate::keys::hint(id, &self.state.keys),
+            };
             div()
                 .flex()
                 .items_center()
                 .gap(px(10.))
                 .text_size(px(12.5))
                 .text_color(colors::text2())
-                .child(div().flex_none().w(px(110.)).flex().child(keys(k)))
+                .child(div().flex_none().w(px(110.)).flex().child(keys(&k)))
                 .child(div().flex_1().min_w_0().child(*what))
         });
         div()

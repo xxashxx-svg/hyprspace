@@ -14,11 +14,7 @@ pub struct Jump(pub usize);
 gpui::actions!(sidebar, [NextWaiting]);
 
 pub fn bind_keys(cx: &mut gpui::App) {
-    cx.bind_keys(
-        (1..=9)
-            .map(|n| KeyBinding::new(&format!("secondary-{n}"), Jump(n - 1), None))
-            .chain([KeyBinding::new("secondary-shift-j", NextWaiting, None)]),
-    );
+    cx.bind_keys((1..=9).map(|n| KeyBinding::new(&format!("secondary-{n}"), Jump(n - 1), None)));
 }
 
 fn next_after(list: &[u64], current: Option<u64>, hit: impl Fn(u64) -> bool) -> Option<u64> {
