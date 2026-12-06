@@ -129,13 +129,12 @@ impl Drop for Journal {
 /// Every entry in the journal at `file`, oldest first. A line that does not parse (the torn last
 /// line of a crash, or a shape from a newer build) is skipped.
 pub fn load(file: &Path) -> Vec<Entry> {
-    let Ok(f) = File::open(file) else {
+    let Ok(bytes) = std::fs::read(file) else {
         return Vec::new();
     };
-    BufReader::new(f)
-        .lines()
-        .map_while(Result::ok)
-        .filter_map(|line| serde_json::from_str(&line).ok())
+    bytes
+        .split(|b| *b == b'\n')
+        .filter_map(|line| serde_json::from_slice(line).ok())
         .collect()
 }
 
@@ -258,7 +257,7 @@ pub fn search(file: &Path, query: &str) -> Option<String> {
         }
     };
     for line in BufReader::new(f).lines().map_while(Result::ok) {
-        if !line.starts_with(r#"{"type":"prompt""#)
+        if !is_prompt(&line)
             && !line.contains(r#""type":"text""#)
             && !line.contains(r#""type":"finished""#)
         {
@@ -307,7 +306,7 @@ fn head(file: &Path, keep: usize) -> Option<String> {
     let mut prompts = 0;
     let mut kept = String::new();
     for line in BufReader::new(f).lines().map_while(Result::ok) {
-        if let Ok(Entry::Prompt { .. }) = serde_json::from_str::<Entry>(&line) {
+        if is_prompt(&line) {
             if prompts == keep {
                 break;
             }
@@ -559,7 +558,7 @@ mod tests {
             .append(true)
             .open(&file)
             .unwrap()
-            .write_all(b"{\"type\":\"run\",\"ev")
+            .write_all(b"{\"type\":\"run\",\"ev\n\xff\xfe not text")
             .unwrap();
         std::fs::OpenOptions::new()
             .append(true)

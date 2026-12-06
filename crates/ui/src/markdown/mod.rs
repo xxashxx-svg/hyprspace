@@ -613,29 +613,4 @@ mod tests {
         let b = parse("- a\n- b **bo");
         assert!(matches!(&b[0], Block::List { items, .. } if items.len() == 2));
     }
-
-    #[test]
-    #[ignore = "a measurement: cargo test --release -p hyprspace-ui perf_ -- --ignored --nocapture"]
-    fn perf_streaming_a_long_reply() {
-        let para = "Some **bold** text with `code` and a [link](http://x) that runs on.\n\n- one\n- two\n\n```rust\nfn main() {}\n```\n\n";
-        let mut doc = String::new();
-        while doc.len() < 64 * 1024 {
-            doc.push_str(para);
-        }
-        let t = std::time::Instant::now();
-        std::hint::black_box(parse(&doc));
-        let whole = t.elapsed();
-        let mut stream = Stream::default();
-        let steps: Vec<usize> = (1..=200).map(|i| doc.len() * i / 200).collect();
-        let t = std::time::Instant::now();
-        for &end in &steps {
-            let end = (end..=doc.len())
-                .find(|e| doc.is_char_boundary(*e))
-                .unwrap();
-            std::hint::black_box(stream.parse(&doc[..end]));
-        }
-        let frame = t.elapsed() / steps.len() as u32;
-        eprintln!("markdown: {whole:?} for 64 KB whole, {frame:?} a frame while it streams");
-        assert!(frame < whole, "streaming costs as much as a full parse");
-    }
 }

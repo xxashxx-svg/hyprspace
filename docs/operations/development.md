@@ -114,15 +114,33 @@ CI runs it on Windows and macOS (`.github/workflows/check.yml`).
 
 ## Measuring
 
-Before and after work meant to make the app faster, run the measurements in a release build:
+`crates/bench` times the hot paths on input it generates from a fixed seed, so two runs measure
+the same work: journals, saved state, opening and streaming a transcript, markdown, highlighting,
+the terminal emulator, the phone's board, git status, and a whole run through the fake CLI.
 
 ```bash
-cargo test --release -p hyprspace-ui perf_ -- --ignored --nocapture
+cargo build --release -p hyprspace-harness --bin fake-cli   # only the harness case needs it
+cargo run --release -p hyprspace-bench                      # every case, one table
+cargo run --release -p hyprspace-bench -- markdown          # the cases whose name has "markdown"
 ```
 
-Each prints what it measured: terminal parsing and grid snapshots, a long reply parsed whole and
-while it streams, and a long thread replayed. Each also fails past a generous budget. They are
-skipped in the check, because timings on shared CI machines and in debug builds don't mean much.
+Before work meant to make something faster, write the numbers down, then compare after:
+
+```bash
+cargo run --release -p hyprspace-bench -- --json before.json
+cargo run --release -p hyprspace-bench -- --compare before.json
+```
+
+`--fail-over 25` exits 1 when a case's median is more than 25 percent slower than the file's.
+Keep results files outside the repo. Compare only runs from the same machine, and close what
+you can first: a build running beside it moves every number. The check doesn't run it, because
+timings on shared CI machines don't mean much.
+
+A new hot path gets a case in `crates/bench/src/cases.rs`. What it times in `crates/ui` comes
+through `hyprspace_ui::bench`, the one door into that crate's private modules.
+
+It can't see a frame. For drawing, run `scripts/dev.ps1`'s build and pick "Show or hide frame
+times" in the palette.
 
 ## Building packages
 

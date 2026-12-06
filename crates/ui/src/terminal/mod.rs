@@ -33,7 +33,8 @@ use hyprspace_proto::{Agent, Client, Command, Launch, PhoneCommand, SessionId};
 
 use crate::colors::{self, hsla, theme};
 use crate::zoom::px;
-use emulator::{CellColor, Emulator, Marks};
+use emulator::CellColor;
+pub use emulator::{Emulator, Marks};
 pub use feed::Feeds;
 use feed::{Feed, Shared};
 use mouse::{Drag, Hover};
