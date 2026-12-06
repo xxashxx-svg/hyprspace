@@ -196,10 +196,12 @@ impl Mcp {
                 .child(div().flex_1().min_w_0().child(input.clone()))
         };
         let ready = self.ready(cx);
-        let to = widgets::segments().children(AGENTS.into_iter().enumerate().map(|(i, a)| {
-            widgets::segment(("mcp-to", i), None, a.name(), self.to.contains(&a), false)
-                .on_click(cx.listener(move |m, _: &ClickEvent, _, cx| m.toggle(a, cx)))
-        }));
+        let to = widgets::segments()
+            .gap(px(2.))
+            .children(AGENTS.into_iter().enumerate().map(|(i, a)| {
+                widgets::segment(("mcp-to", i), None, a.name(), self.to.contains(&a), false)
+                    .on_click(cx.listener(move |m, _: &ClickEvent, _, cx| m.toggle(a, cx)))
+            }));
         let go = widgets::primary(
             "mcp-add",
             if self.busy > 0 {
