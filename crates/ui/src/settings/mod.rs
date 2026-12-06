@@ -94,6 +94,10 @@ pub struct Settings {
     jump: Option<search::Jump>,
     jumps: usize,
     restore: Option<Tab>,
+    /// The shortcut waiting for its new keys.
+    pub(crate) rebinding: Option<&'static str>,
+    /// Why the last keys pressed for a shortcut were turned down.
+    pub(crate) key_note: Option<(&'static str, String)>,
 }
 
 impl Settings {
@@ -106,6 +110,8 @@ impl Settings {
         self.menu = None;
         self.jump = None;
         self.restore = None;
+        self.rebinding = None;
+        self.key_note = None;
     }
 
     pub(crate) fn focus_handle(&self) -> FocusHandle {
@@ -127,6 +133,8 @@ impl Settings {
             jump: None,
             jumps: 0,
             restore: None,
+            rebinding: None,
+            key_note: None,
         }
     }
 }
@@ -232,7 +240,7 @@ impl Root {
             Tab::Computers => self.machines_page(cx),
             Tab::Skills => self.skills_page(window, cx),
             Tab::Mcp => self.mcp_page(cx),
-            Tab::Shortcuts => self.shortcuts_page(),
+            Tab::Shortcuts => self.shortcuts_page(cx),
             Tab::About => self.about(cx),
         };
         let menu = self.picker(window, cx);

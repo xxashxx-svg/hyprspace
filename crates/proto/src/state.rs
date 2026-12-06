@@ -58,6 +58,9 @@ pub struct AppState {
     pub scheduled: Vec<crate::schedule::Scheduled>,
     pub notify: NotifyPrefs,
     pub shelves: Shelves,
+    /// Shortcuts the user changed, by the shortcut's id, as GPUI keystrokes.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub keys: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -95,6 +98,7 @@ impl Default for AppState {
             scheduled: Vec::new(),
             notify: NotifyPrefs::default(),
             shelves: Shelves::default(),
+            keys: BTreeMap::new(),
         }
     }
 }

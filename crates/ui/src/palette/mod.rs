@@ -30,9 +30,8 @@ pub const IN_THREADS: &str = "In threads";
 /// palette's own text box.
 pub fn bind_keys(cx: &mut gpui::App) {
     cx.bind_keys([
-        // a terminal gives up Ctrl+K, a shell's kill-to-end-of-line, so the palette opens from
-        // anywhere (Ash's call)
-        KeyBinding::new("secondary-k", TogglePalette, None),
+        // Ctrl+K is bound in `keys`: a terminal gives it up, a shell's kill-to-end-of-line, so
+        // the palette opens from anywhere (Ash's call)
         KeyBinding::new("secondary-shift-p", TogglePalette, None),
         KeyBinding::new("up", SelectPrev, Some("Palette > TextInput")),
         KeyBinding::new("down", SelectNext, Some("Palette > TextInput")),
@@ -52,7 +51,7 @@ pub struct Item {
     /// A folder, or a snippet for a terminal hit.
     pub sub: Option<String>,
     /// The shortcut, written the Windows way.
-    pub hint: Option<&'static str>,
+    pub hint: Option<String>,
     pub glyph: Glyph,
     pub cmd: Cmd,
 }
@@ -74,8 +73,8 @@ impl Item {
         self
     }
 
-    pub fn hint(mut self, hint: &'static str) -> Self {
-        self.hint = Some(hint);
+    pub fn hint(mut self, hint: impl Into<String>) -> Self {
+        self.hint = Some(hint.into());
         self
     }
 }
@@ -371,7 +370,7 @@ impl Render for Palette {
                                     .child(s)
                             })),
                     )
-                    .children(item.hint.map(shortcut)),
+                    .children(item.hint.as_deref().map(shortcut)),
             );
         }
         let foot_item = |caps: Vec<&str>, what: &'static str| {

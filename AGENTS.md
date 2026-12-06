@@ -132,7 +132,8 @@ work done, walk this list:
 - **Entry points.** A thing reachable from a menu is often also in the command palette, Settings or
   a key binding. Besides its `KeyBinding`, a shortcut is written out by hand in Settings,
   Shortcuts, in the palette's hints and in the intro's shortcuts step. A change goes in all of
-  them.
+  them. A shortcut the user can change lives in `crates/ui/src/keys.rs` instead, and those
+  places read its keys from there.
 - **Reverse states.** Settle needs bring back, snooze needs wake, a way in needs a way out.
 - **The phone.** The phone sees the sidebar through the board (`crates/ui/src/phone`) and acts
   through the same code as a click. A new thread state, row line or action may need the board,

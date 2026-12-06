@@ -80,7 +80,7 @@ impl Root {
                 Glyph::Icon("hand"),
                 Cmd::NextWaiting,
             )
-            .hint("Ctrl+Shift+J"),
+            .hint(crate::keys::hint("next-waiting", &self.state.keys)),
         );
         // every thread by its title, under its folder. Archived ones are parked on purpose.
         let current = match self.screen {
@@ -115,12 +115,19 @@ impl Root {
                 Glyph::Icon("panel-left"),
                 Cmd::ToggleSidebar,
             )
-            .hint("Ctrl+Shift+B"),
+            .hint(crate::keys::hint("sidebar", &self.state.keys)),
         );
-        out.push(Item::new("View", "Zoom in", Glyph::Icon("plus"), Cmd::ZoomIn).hint("Ctrl++"));
-        out.push(Item::new("View", "Zoom out", Glyph::Icon("minus"), Cmd::ZoomOut).hint("Ctrl+-"));
         out.push(
-            Item::new("View", "Actual size", Glyph::Icon("search"), Cmd::ZoomReset).hint("Ctrl+0"),
+            Item::new("View", "Zoom in", Glyph::Icon("plus"), Cmd::ZoomIn)
+                .hint(crate::keys::hint("zoom-in", &self.state.keys)),
+        );
+        out.push(
+            Item::new("View", "Zoom out", Glyph::Icon("minus"), Cmd::ZoomOut)
+                .hint(crate::keys::hint("zoom-out", &self.state.keys)),
+        );
+        out.push(
+            Item::new("View", "Actual size", Glyph::Icon("search"), Cmd::ZoomReset)
+                .hint(crate::keys::hint("zoom-reset", &self.state.keys)),
         );
         out.push(
             Item::new(
@@ -129,7 +136,7 @@ impl Root {
                 Glyph::Icon("panel-right"),
                 Cmd::ToggleDock,
             )
-            .hint("Ctrl+Shift+G"),
+            .hint(crate::keys::hint("dock", &self.state.keys)),
         );
         if self.structured_on_screen().is_some() {
             out.push(
@@ -139,7 +146,7 @@ impl Root {
                     Glyph::Icon("square-terminal"),
                     Cmd::ToggleTerminal,
                 )
-                .hint("Control+`"),
+                .hint(crate::keys::hint("terminal", &self.state.keys)),
             );
         }
         out.push(Item::new(

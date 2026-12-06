@@ -1119,18 +1119,15 @@ impl Root {
     /// typed, and a square New thread button that asks for a folder.
     fn nav_row(&self, q: &str, cx: &mut Context<Self>) -> AnyElement {
         let end = if q.is_empty() {
-            widgets::keycap(if cfg!(target_os = "macos") {
-                "Cmd K"
-            } else {
-                "Ctrl K"
-            })
-            .id("search-key")
-            .cursor_pointer()
-            .hover(|s| s.text_color(colors::text1()))
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(cx.listener(|r, _: &ClickEvent, window, cx| {
-                r.toggle_palette(&TogglePalette, window, cx)
-            }))
+            let key = crate::keys::stroke("palette", &self.state.keys);
+            widgets::keycap(crate::keys::caps(&key).join(" "))
+                .id("search-key")
+                .cursor_pointer()
+                .hover(|s| s.text_color(colors::text1()))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(|r, _: &ClickEvent, window, cx| {
+                    r.toggle_palette(&TogglePalette, window, cx)
+                }))
         } else {
             widgets::icon_button("search-clear", "x", widgets::SMALL)
                 .tooltip(widgets::tip("Clear"))
