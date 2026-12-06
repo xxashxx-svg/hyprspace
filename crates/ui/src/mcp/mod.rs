@@ -197,7 +197,7 @@ impl Mcp {
         };
         let ready = self.ready(cx);
         let to = widgets::segments()
-            .gap(px(2.))
+            .gap(px(6.))
             .children(AGENTS.into_iter().enumerate().map(|(i, a)| {
                 widgets::segment(("mcp-to", i), None, a.name(), self.to.contains(&a), false)
                     .on_click(cx.listener(move |m, _: &ClickEvent, _, cx| m.toggle(a, cx)))
