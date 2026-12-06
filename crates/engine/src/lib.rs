@@ -294,10 +294,14 @@ async fn serve(
     let delegates = delegate::Delegates::default();
     let mut structured: HashMap<SessionId, Live> = HashMap::new();
     let sampler = Arc::new(Mutex::new(resources::Sampler::new()));
+    let mut held = None;
     loop {
-        let next = match select(&mut stop, rx.next()).await {
-            Either::Left(_) => None,
-            Either::Right((cmd, _)) => Some(cmd),
+        let next = match held.take() {
+            Some(cmd) => Some(Some(cmd)),
+            None => match select(&mut stop, rx.next()).await {
+                Either::Left(_) => None,
+                Either::Right((cmd, _)) => Some(cmd),
+            },
         };
         let Some(cmd) = next else {
             save_last(&mut rx, &requests);
@@ -381,7 +385,9 @@ async fn serve(
                     })
                 };
                 block_in_place(|| shelf::restore(&state_dir, &launch.cwd));
-                match hyprspace_harness::with_mcp(agent, mcp).start(launch, emit) {
+                let started =
+                    block_in_place(|| hyprspace_harness::with_mcp(agent, mcp).start(launch, emit));
+                match started {
                     Ok(session) => {
                         let shared = Shared {
                             run,
@@ -555,7 +561,20 @@ async fn serve(
                 block_in_place(|| journal::copy(&from, &to, keep));
             }
             Command::LoadState => requests.load_state(),
-            Command::SaveState { state } => block_in_place(|| requests.save_state(&state)),
+            Command::SaveState { mut state } => {
+                // one click can save several times in a row, and only the newest matters
+                loop {
+                    match rx.try_recv() {
+                        Ok(Command::SaveState { state: newer }) => state = newer,
+                        Ok(other) => {
+                            held = Some(other);
+                            break;
+                        }
+                        Err(_) => break,
+                    }
+                }
+                block_in_place(|| requests.save_state(&state));
+            }
             Command::LoadAgents => {
                 requests.load_agents();
                 requests.list_commands();

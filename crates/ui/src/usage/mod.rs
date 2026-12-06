@@ -134,7 +134,15 @@ impl Limits {
             }
             UsageEvent::StatusLine { id, report } => {
                 let at = crate::time::now_ms() as i64;
+                let same = self
+                    .readings
+                    .heard
+                    .get(&id)
+                    .is_some_and(|h| h.report == report);
                 self.readings.heard.insert(id, Heard { at, report });
+                if same {
+                    return;
+                }
             }
         }
         cx.notify();

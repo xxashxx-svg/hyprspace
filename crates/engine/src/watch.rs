@@ -36,10 +36,19 @@ fn key(path: &Path) -> String {
     }
 }
 
+// build output and installed packages change constantly during a build and are never tracked,
+// so a build would otherwise run git status every two seconds for as long as it lasts
 fn noise(path: &str) -> bool {
-    ["/.git/objects/", "/.git/logs/"]
-        .iter()
-        .any(|n| path.contains(n))
+    [
+        "/.git/objects/",
+        "/.git/logs/",
+        "/target/",
+        "/node_modules/",
+        "/.venv/",
+        "/__pycache__/",
+    ]
+    .iter()
+    .any(|n| path.contains(n))
 }
 
 impl Watch {
@@ -196,6 +205,7 @@ mod tests {
     #[test]
     fn git_internals_are_noise_and_paths_match_either_slash() {
         assert!(noise("c:/w/.git/objects/ab/cd"));
+        assert!(noise("c:/w/target/debug/deps/a.rlib"));
         assert!(!noise("c:/w/.git/index"));
         assert!(!noise("c:/w/src/a.rs"));
         if cfg!(windows) {
