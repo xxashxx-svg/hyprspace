@@ -113,6 +113,32 @@ async fn streams_a_reply_with_thinking_and_tool_calls() {
 }
 
 #[tokio::test]
+async fn a_tool_call_shows_while_it_is_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let (session, mut events) = start(&claude(), dir.path());
+    session.send(Prompt::text("drafted"));
+    let run = events.run().await;
+    let diffs: Vec<&str> = run
+        .iter()
+        .filter_map(|e| match e {
+            RunEvent::Tool {
+                id,
+                tool: Tool::Edit { changes },
+            } if id == "w1" => Some(changes[0].diff.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        diffs,
+        [
+            "@@\n+fn a",
+            "@@\n+fn a() {}\n+fn b",
+            "@@\n+fn a() {}\n+fn b() {}"
+        ]
+    );
+}
+
+#[tokio::test]
 async fn sends_more_runs_to_the_same_session() {
     let dir = tempfile::tempdir().unwrap();
     let (session, mut events) = start(&claude(), dir.path());

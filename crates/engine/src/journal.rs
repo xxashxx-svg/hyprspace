@@ -25,6 +25,8 @@ struct Inner {
     file: Option<BufWriter<File>>,
     /// A text or thinking event still taking more pieces.
     pending: Option<RunEvent>,
+    /// The tool call the last line written is for.
+    tool: Option<String>,
     watchers: Vec<Watcher>,
 }
 
@@ -61,6 +63,7 @@ impl Journal {
                 path,
                 file,
                 pending: None,
+                tool: None,
                 watchers: Vec::new(),
             }),
         }
@@ -68,12 +71,25 @@ impl Journal {
 
     pub fn record(&self, entry: Entry) {
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let inner = &mut *inner;
         inner.watchers.retain_mut(|w| w(&entry));
         if let Entry::Run { event } = &entry {
             match (&mut inner.pending, event) {
                 (Some(RunEvent::Text { text: have }), RunEvent::Text { text })
                 | (Some(RunEvent::Thinking { text: have }), RunEvent::Thinking { text }) => {
                     have.push_str(text);
+                    return;
+                }
+                // a call shown while it is written comes many times: its first is on disk for
+                // the result to find after a crash, and only its last follows
+                (Some(RunEvent::Tool { id: have, .. }), RunEvent::Tool { id, .. })
+                    if have == id =>
+                {
+                    inner.pending = Some(event.clone());
+                    return;
+                }
+                (None, RunEvent::Tool { id, .. }) if inner.tool.as_ref() == Some(id) => {
+                    inner.pending = Some(event.clone());
                     return;
                 }
                 (_, RunEvent::Text { .. } | RunEvent::Thinking { .. }) => {
@@ -112,6 +128,12 @@ impl Inner {
     fn write(&mut self, entry: &Entry) {
         let Some(file) = self.file.as_mut() else {
             return;
+        };
+        self.tool = match entry {
+            Entry::Run {
+                event: RunEvent::Tool { id, .. },
+            } => Some(id.clone()),
+            _ => None,
         };
         if let Ok(line) = serde_json::to_string(entry) {
             let _ = writeln!(file, "{line}").and_then(|_| file.flush());
@@ -403,6 +425,41 @@ mod tests {
         );
         assert_eq!(search(&file, "page").as_deref(), Some("fix the Login page"));
         assert_eq!(search(&file, "output"), None);
+    }
+
+    #[test]
+    fn a_call_written_piece_by_piece_takes_two_lines() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = path(dir.path(), "thread-1");
+        let j = Journal::open(&file);
+        let call = |id: &str, command: &str| {
+            run(RunEvent::Tool {
+                id: id.into(),
+                tool: hyprspace_proto::Tool::Command {
+                    command: command.into(),
+                },
+            })
+        };
+        j.record(call("a", "l"));
+        assert_eq!(
+            load(&file),
+            vec![call("a", "l")],
+            "the first is kept at once"
+        );
+        j.record(call("a", "ls"));
+        j.record(call("a", "ls -l"));
+        j.record(call("b", "pwd"));
+        j.record(call("a", "ls -la"));
+        drop(j);
+        assert_eq!(
+            load(&file),
+            vec![
+                call("a", "l"),
+                call("a", "ls -l"),
+                call("b", "pwd"),
+                call("a", "ls -la")
+            ]
+        );
     }
 
     #[test]

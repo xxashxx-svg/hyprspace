@@ -11,6 +11,7 @@
 // the background answers its call at once with a launch note, so that call stays open until the
 // subagent's `task_notification`, and the CLI then starts a run of its own to read the result.
 
+mod draft;
 mod history;
 mod resume;
 
@@ -239,6 +240,7 @@ impl Harness for Claude {
             run: None,
             approvals: HashMap::new(),
             open_tools: HashSet::new(),
+            drafts: HashMap::new(),
             agents: HashMap::new(),
             nested: HashMap::new(),
             task_tools: HashMap::new(),
@@ -297,6 +299,8 @@ struct Actor {
     approvals: HashMap<String, (Value, Value)>,
     /// Tool calls of the main thread that have no result yet.
     open_tools: HashSet<String>,
+    /// Tool calls still being written, by their place in the message.
+    drafts: HashMap<u64, draft::Draft>,
     /// The main thread's Agent calls, true once their `ToolDone` went out.
     agents: HashMap<String, bool>,
     /// Agent calls a subagent made, to the main thread's call they report under.
@@ -596,9 +600,27 @@ impl Actor {
                 before: v["compact_metadata"]["pre_tokens"].as_u64(),
                 after: v["compact_metadata"]["post_tokens"].as_u64(),
             }),
+            "stream_event" if v["event"]["type"] == "content_block_start" => {
+                let block = &v["event"]["content_block"];
+                if let Some(at) = v["event"]["index"].as_u64() {
+                    self.drafts.remove(&at);
+                    if block["type"] == "tool_use" {
+                        self.drafts.insert(at, draft::Draft::new(block));
+                    }
+                }
+            }
             "stream_event" if v["event"]["type"] == "content_block_delta" => {
                 let delta = &v["event"]["delta"];
                 match delta["type"].as_str() {
+                    Some("input_json_delta") => {
+                        let draft = v["event"]["index"]
+                            .as_u64()
+                            .and_then(|at| self.drafts.get_mut(&at));
+                        let part = delta["partial_json"].as_str().unwrap_or_default();
+                        if let Some((id, tool)) = draft.and_then(|d| d.grow(part)) {
+                            (self.emit)(RunEvent::Tool { id, tool });
+                        }
+                    }
                     Some("text_delta") => (self.emit)(RunEvent::Text {
                         text: text(&delta["text"]),
                     }),

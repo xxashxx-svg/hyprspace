@@ -150,6 +150,8 @@ pub fn run(args: &[String]) {
             done("working on it");
         } else if text.contains("hello") {
             hello();
+        } else if text.contains("drafted") {
+            drafted();
         } else if text.contains("bgwedge") {
             bgwedge();
         } else if text.contains("bgtask") {
@@ -357,6 +359,31 @@ fn bgtask() {
         json!([{ "task_id": "x", "task_type": "local_bash", "description": req.to_string() }])
     };
     emit(json!({ "type": "system", "subtype": "background_tasks_changed", "tasks": left }));
+}
+
+fn drafted() {
+    let stream = |event: Value| {
+        emit(json!({ "type": "stream_event", "parent_tool_use_id": null, "event": event }));
+    };
+    let part = |json: &str| {
+        stream(json!({ "type": "content_block_delta", "index": 1,
+            "delta": { "type": "input_json_delta", "partial_json": json } }));
+    };
+    stream(json!({ "type": "content_block_start", "index": 1,
+        "content_block": { "type": "tool_use", "id": "w1", "name": "Write", "input": {} } }));
+    part("");
+    part(r#"{"file_path": "/a.rs", "content": "fn a"#);
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    part(r#"() {}\nfn b"#);
+    part(r#"() {}"}"#);
+    emit(json!({
+        "type": "assistant", "parent_tool_use_id": null,
+        "message": { "content": [{ "type": "tool_use", "id": "w1", "name": "Write",
+            "input": { "file_path": "/a.rs", "content": "fn a() {}\nfn b() {}" } }] },
+    }));
+    tool_result(Value::Null, "w1", json!("written"), json!({}));
+    say("done");
+    done("done");
 }
 
 fn hello() {
