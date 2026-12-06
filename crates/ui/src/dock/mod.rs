@@ -9,6 +9,7 @@ mod files;
 mod git;
 mod home;
 pub(crate) mod kinds;
+mod pull;
 mod tabs;
 
 use std::path::PathBuf;
@@ -26,6 +27,8 @@ use crate::zoom::px;
 use files::Tree;
 use git::GitTab;
 pub use home::Home;
+use pull::Pull;
+pub(crate) use pull::review_words;
 
 pub enum DockEvent {
     /// A file or a diff for the viewer.
@@ -45,6 +48,8 @@ pub enum DockEvent {
     EditAutomation(u64),
     /// Open a thread: the one an automation just sent to.
     GoTo(u64),
+    /// Link the thread on screen to a pull request by its number, or drop the link.
+    LinkPr(Option<u64>),
 }
 
 pub use automations::Automation;
@@ -68,6 +73,7 @@ pub struct Dock {
     focus: FocusHandle,
     tree: Tree,
     git: GitTab,
+    pull: Pull,
     sides: Vec<Side>,
     side: Option<u64>,
     /// The thread the side chats belong to isn't working, so one can be brought back.
@@ -104,6 +110,7 @@ impl Dock {
             focus: cx.focus_handle(),
             tree: Tree::default(),
             git: GitTab::new(cx),
+            pull: Pull::new(cx),
             sides: Vec::new(),
             side: None,
             idle: false,
@@ -138,6 +145,7 @@ impl Dock {
         if moved {
             self.tree.reset();
             self.git.reset(cx);
+            self.pull.reset();
         }
         if open && (moved || opened) {
             if let Some(f) = self.folder.clone() {
@@ -145,6 +153,7 @@ impl Dock {
             }
             self.refresh_git();
         }
+        self.ask_detail();
         cx.notify();
     }
 
@@ -199,6 +208,17 @@ impl Dock {
             }
             FolderEvent::GitDone { cwd, result } if Some(cwd) == self.folder.as_ref() => {
                 self.git.done(result.clone(), cx);
+            }
+            FolderEvent::PrDefaults { cwd, result } if Some(cwd) == self.folder.as_ref() => {
+                self.pr_defaults(result, cx);
+            }
+            FolderEvent::PrDetail {
+                cwd,
+                number,
+                detail,
+            } if Some(cwd) == self.folder.as_ref() => self.pr_detail(*number, detail),
+            FolderEvent::PrDone { cwd, result } if Some(cwd) == self.folder.as_ref() => {
+                self.pr_done(result, cx);
             }
             _ => return,
         }
