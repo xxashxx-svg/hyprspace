@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.foundation.layout.offset
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.Spring
@@ -78,6 +79,7 @@ import com.hyprspace.android.ui.SpaceTag
 import com.hyprspace.android.ui.clickableQuiet
 import com.hyprspace.android.ui.feel
 import com.hyprspace.android.ui.felt
+import com.hyprspace.android.ui.push
 import com.hyprspace.android.ui.thread.Attachment
 import com.hyprspace.android.ui.thread.AttachmentThumb
 import com.hyprspace.android.ui.thread.ModelChip
@@ -165,147 +167,151 @@ fun NewThreadScreen(
             .background(h.bg)
             .clickable(interactionSource = null, indication = null) {},
     ) {
-        when (page) {
-            Page.Projects -> Projects(
-                board.spaces,
-                if (folder == null) spaceId else null,
-                onPick = { host.feel(Feel.Tick); spaceId = it; folder = null; page = Page.Start },
-                onBrowse = if (canBrowse) ({ app.link.browse(folder ?: ""); page = Page.Browse }) else null,
-                onBack = { page = Page.Start },
-            )
-            Page.Browse -> FolderBrowser(
-                app,
-                onPick = { host.feel(Feel.Tick); folder = it; page = Page.Start },
-                onBack = { page = Page.Projects },
-            )
-            Page.Start -> Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-                Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onDismiss) {
-                        Icon(painterResource(R.drawable.ic_arrow_left), "Back", Modifier.size(20.dp), tint = h.text1)
-                    }
-                    Text("New thread", style = MaterialTheme.typography.titleMedium, color = h.text1)
-                }
-                Column(
-                    Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Spacer(Modifier.height(56.dp))
-                    Text(
-                        "What should we work on?",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = h.text1,
-                        textAlign = TextAlign.Center,
+        AnimatedContent(page, transitionSpec = { push(targetState > initialState) }, label = "page") { at ->
+            Box(Modifier.fillMaxSize().background(h.bg)) {
+                when (at) {
+                    Page.Projects -> Projects(
+                        board.spaces,
+                        if (folder == null) spaceId else null,
+                        onPick = { host.feel(Feel.Tick); spaceId = it; folder = null; page = Page.Start },
+                        onBrowse = if (canBrowse) ({ app.link.browse(folder ?: ""); page = Page.Browse }) else null,
+                        onBack = { page = Page.Start },
                     )
-                    Spacer(Modifier.height(18.dp))
-                    val current = board.spaces.firstOrNull { it.id == spaceId }
-                    Row(
-                        Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickableQuiet { page = Page.Projects }
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (folder == null && current != null) {
-                            SpaceTag(current, 18.dp)
-                        } else {
-                            Icon(painterResource(R.drawable.ic_folder), null, Modifier.size(16.dp), tint = h.text2)
-                        }
-                        Text(
-                            folder?.let(::leaf) ?: current?.name ?: "Choose a project",
-                            Modifier.widthIn(max = 240.dp),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = h.text1,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Icon(painterResource(R.drawable.ic_chevron_right), null, Modifier.size(14.dp), tint = h.text3)
-                    }
-                    Row(
-                        Modifier.padding(top = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    ) {
-                        Icon(painterResource(R.drawable.ic_monitor), null, Modifier.size(14.dp), tint = h.text3)
-                        Text("on $computer", style = MaterialTheme.typography.bodyMedium, color = h.text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    Spacer(Modifier.height(24.dp))
-                }
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(h.ink(0.045f)),
-                ) {
-                    // a terminal thread types its prompt into the CLI, which takes no attachments that way
-                    val attaching = attached != null && agent != null && !terminal
-                    val uploading = attaching && photos.any { it.path == null && !it.failed }
-                    if (attaching && photos.isNotEmpty()) {
-                        Row(
-                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, top = 12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            for (p in photos) AttachmentThumb(p) { photos.remove(p) }
-                        }
-                    }
-                    Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp)) {
-                        if (prompt.isEmpty()) {
-                            Text(
-                                if (agent == null) "Opens a shell in the folder" else "Ask anything",
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = h.text3,
-                            )
-                        }
-                        BasicTextField(
-                            value = prompt,
-                            onValueChange = { prompt = it },
-                            enabled = agent != null,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp, max = 180.dp),
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(color = h.text1),
-                            cursorBrush = SolidColor(h.accent),
-                        )
-                    }
-                    Row(
-                        Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, bottom = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (attaching) {
-                            Box(Modifier.size(36.dp).clip(CircleShape).clickableQuiet { attached?.pick?.invoke() }, contentAlignment = Alignment.Center) {
-                                Icon(painterResource(R.drawable.ic_plus), "Attach", Modifier.size(20.dp), tint = h.text2)
+                    Page.Browse -> FolderBrowser(
+                        app,
+                        onPick = { host.feel(Feel.Tick); folder = it; page = Page.Start },
+                        onBack = { page = Page.Projects },
+                    )
+                    Page.Start -> Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
+                        Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = onDismiss) {
+                                Icon(painterResource(R.drawable.ic_arrow_left), "Back", Modifier.size(20.dp), tint = h.text1)
                             }
+                            Text("New thread", style = MaterialTheme.typography.titleMedium, color = h.text1)
                         }
-                        if (agent != null) {
-                            RunChip(terminal, permission) { running = true }
-                        }
-                        val label = when {
-                            agent == null -> "Shell"
-                            else -> catalog?.label(model) ?: model
-                        }
-                        val shownEffort = catalog?.let { it.effortOr(it.modelOr(model), effort) } ?: effort
-                        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                            ModelChip(agent, label, shownEffort, enabled = true) { picking = true }
-                        }
-                        Spacer(Modifier.width(6.dp))
-                        Box(
-                            Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(if (uploading) h.ink(0.08f) else h.accent)
-                                .clickableQuiet {
-                                    if (uploading) return@clickableQuiet
-                                    val images = if (attaching) photos.mapNotNull { it.path } else emptyList()
-                                    val start = NewThread(agent, model, effort, permission, terminal || agent == null, prompt.trim(), images)
-                                    val request = app.link.start(if (folder != null) 0 else spaceId, start, folder)
-                                    if (host.felt(request != null)) {
-                                        request?.let(onStarted)
-                                        onDismiss()
-                                    }
-                                },
-                            contentAlignment = Alignment.Center,
+                        Column(
+                            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            Icon(painterResource(R.drawable.ic_arrow_up), if (agent == null) "Open a shell" else "Start", Modifier.size(16.dp), tint = h.onAccent)
+                            Spacer(Modifier.height(56.dp))
+                            Text(
+                                "What should we work on?",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = h.text1,
+                                textAlign = TextAlign.Center,
+                            )
+                            Spacer(Modifier.height(18.dp))
+                            val current = board.spaces.firstOrNull { it.id == spaceId }
+                            Row(
+                                Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickableQuiet { page = Page.Projects }
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                if (folder == null && current != null) {
+                                    SpaceTag(current, 18.dp)
+                                } else {
+                                    Icon(painterResource(R.drawable.ic_folder), null, Modifier.size(16.dp), tint = h.text2)
+                                }
+                                Text(
+                                    folder?.let(::leaf) ?: current?.name ?: "Choose a project",
+                                    Modifier.widthIn(max = 240.dp),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = h.text1,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Icon(painterResource(R.drawable.ic_chevron_right), null, Modifier.size(14.dp), tint = h.text3)
+                            }
+                            Row(
+                                Modifier.padding(top = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            ) {
+                                Icon(painterResource(R.drawable.ic_monitor), null, Modifier.size(14.dp), tint = h.text3)
+                                Text("on $computer", style = MaterialTheme.typography.bodyMedium, color = h.text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Spacer(Modifier.height(24.dp))
+                        }
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(h.ink(0.045f)),
+                        ) {
+                            // a terminal thread types its prompt into the CLI, which takes no attachments that way
+                            val attaching = attached != null && agent != null && !terminal
+                            val uploading = attaching && photos.any { it.path == null && !it.failed }
+                            if (attaching && photos.isNotEmpty()) {
+                                Row(
+                                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, top = 12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    for (p in photos) AttachmentThumb(p) { photos.remove(p) }
+                                }
+                            }
+                            Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp)) {
+                                if (prompt.isEmpty()) {
+                                    Text(
+                                        if (agent == null) "Opens a shell in the folder" else "Ask anything",
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = h.text3,
+                                    )
+                                }
+                                BasicTextField(
+                                    value = prompt,
+                                    onValueChange = { prompt = it },
+                                    enabled = agent != null,
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp, max = 180.dp),
+                                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = h.text1),
+                                    cursorBrush = SolidColor(h.accent),
+                                )
+                            }
+                            Row(
+                                Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, bottom = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (attaching) {
+                                    Box(Modifier.size(36.dp).clip(CircleShape).clickableQuiet { attached?.pick?.invoke() }, contentAlignment = Alignment.Center) {
+                                        Icon(painterResource(R.drawable.ic_plus), "Attach", Modifier.size(20.dp), tint = h.text2)
+                                    }
+                                }
+                                if (agent != null) {
+                                    RunChip(terminal, permission) { running = true }
+                                }
+                                val label = when {
+                                    agent == null -> "Shell"
+                                    else -> catalog?.label(model) ?: model
+                                }
+                                val shownEffort = catalog?.let { it.effortOr(it.modelOr(model), effort) } ?: effort
+                                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                                    ModelChip(agent, label, shownEffort, enabled = true) { picking = true }
+                                }
+                                Spacer(Modifier.width(6.dp))
+                                Box(
+                                    Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(if (uploading) h.ink(0.08f) else h.accent)
+                                        .clickableQuiet {
+                                            if (uploading) return@clickableQuiet
+                                            val images = if (attaching) photos.mapNotNull { it.path } else emptyList()
+                                            val start = NewThread(agent, model, effort, permission, terminal || agent == null, prompt.trim(), images)
+                                            val request = app.link.start(if (folder != null) 0 else spaceId, start, folder)
+                                            if (host.felt(request != null)) {
+                                                request?.let(onStarted)
+                                                onDismiss()
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(painterResource(R.drawable.ic_arrow_up), if (agent == null) "Open a shell" else "Start", Modifier.size(16.dp), tint = h.onAccent)
+                                }
+                            }
                         }
                     }
                 }
