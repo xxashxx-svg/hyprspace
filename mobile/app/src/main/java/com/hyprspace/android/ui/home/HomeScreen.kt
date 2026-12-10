@@ -3,12 +3,24 @@
 
 package com.hyprspace.android.ui.home
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,6 +54,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -59,6 +72,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
@@ -87,6 +101,7 @@ import com.hyprspace.android.net.Strain
 import com.hyprspace.android.ui.AgentMark
 import com.hyprspace.android.ui.ConnStrip
 import com.hyprspace.android.ui.Feel
+import com.hyprspace.android.ui.Glide
 import com.hyprspace.android.ui.LocalHues
 import com.hyprspace.android.ui.Mono
 import com.hyprspace.android.ui.Pill
@@ -278,8 +293,17 @@ fun HomeScreen(app: App, onOpen: (Long) -> Unit, onSettings: () -> Unit, onPair:
         }
     }
 
-    starting?.let { space ->
-        board?.let { b ->
+    AnimatedContent(
+        starting.takeIf { board != null },
+        transitionSpec = {
+            val rise = slideInVertically(tween(380, easing = Glide)) { it / 10 } + fadeIn(tween(240))
+            val sink = slideOutVertically(tween(260, easing = Glide)) { it / 10 } + fadeOut(tween(200))
+            (rise togetherWith sink).using(null)
+        },
+        label = "new",
+    ) { space ->
+        val b = board
+        if (space != null && b != null) {
             NewThreadScreen(
                 app,
                 b,
@@ -674,16 +698,20 @@ private fun ThreadRow(
     val waiting = t.status == BoardStatus.Waiting
     // the desktop sidebar's rule: a thread that needs nothing from you reads quieter
     val recede = !selected && !unread && !waiting && t.status != BoardStatus.Failed
+    val press = remember { MutableInteractionSource() }
+    val down by press.collectIsPressedAsState()
+    val squeeze by animateFloatAsState(if (down) 0.97f else 1f, spring(stiffness = Spring.StiffnessMedium), label = "press")
     Column(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 2.dp)
+            .graphicsLayer { scaleX = squeeze; scaleY = squeeze }
             .clip(RoundedCornerShape(12.dp))
             .background(h.canvas)
             .background(if (waiting) h.waiting.copy(alpha = 0.07f) else h.canvas)
             .background(if (selected) h.ink(0.07f) else h.ink(0f))
             // the long press buzzes on its own
-            .combinedClickable(onClick = { onOpen(t.id) }, onLongClick = onHold)
+            .combinedClickable(press, ripple(), onClick = { onOpen(t.id) }, onLongClick = onHold)
             .padding(horizontal = 12.dp, vertical = 10.dp)
             .alpha(if (shelved) 0.6f else 1f),
         verticalArrangement = Arrangement.spacedBy(3.dp),
