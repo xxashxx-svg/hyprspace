@@ -4,6 +4,10 @@ Release notes for HyprSpace. Written **at ship time** — when you ask to ship, 
 changed since the last release and writes a few user-facing bullets; `deploy.ps1` records them here
 and uses them as the release notes + the in-app "What's new" notification. No per-task bookkeeping.
 
+## 0.24.58 — 2026-12-16
+
+- Long threads open without freezing the app. The largest thread we tested went from a 0.66 second freeze to under 0.1 seconds.
+
 ## 0.24.57 — 2026-12-06
 
 - Open, review and merge pull requests from the dock
