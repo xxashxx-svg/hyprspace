@@ -68,7 +68,9 @@ shlex = "1.3"
 image = { version = "0.25", default-features = false, features = ["png", "bmp", "jpeg", "gif", "webp"] }
 
 [profile.dev]
-opt-level = 0
+# At 0 the app's own code ran 4 to 30 times slower than release in crates/bench, and the dev copy
+# gets used all day.
+opt-level = 1
 # File and line in a backtrace, without the full symbols that had every link write a 300 MB pdb.
 debug = "line-tables-only"
 

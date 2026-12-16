@@ -191,7 +191,8 @@ pub struct Transcript {
     /// When each call seen live started, and how long it took once it ended.
     times: HashMap<String, (Instant, Option<Duration>)>,
     /// Where the newest call or subagent with each id sits in `items`, for the first `indexed`.
-    index: HashMap<String, usize>,
+    calls: HashMap<String, usize>,
+    agents: HashMap<String, usize>,
     indexed: usize,
 }
 
@@ -716,26 +717,26 @@ impl Transcript {
     }
 
     // a long thread holds thousands of calls, and every new one would scan them all for its id
-    fn find(&mut self, id: &str) -> Option<usize> {
+    fn find(&mut self, id: &str, agent: bool) -> Option<usize> {
         if self.indexed == 0 || self.indexed > self.items.len() {
-            self.index.clear();
+            self.calls.clear();
+            self.agents.clear();
             self.indexed = 0;
         }
         for (ix, item) in self.items.iter().enumerate().skip(self.indexed) {
-            if let Item::Tool { id, .. } | Item::Agent(Subagent { id, .. }) = item {
-                self.index.insert(id.clone(), ix);
-            }
+            match item {
+                Item::Tool { id, .. } => self.calls.insert(id.clone(), ix),
+                Item::Agent(a) => self.agents.insert(a.id.clone(), ix),
+                _ => None,
+            };
         }
         self.indexed = self.items.len();
-        self.index.get(id).copied()
+        let index = if agent { &self.agents } else { &self.calls };
+        index.get(id).copied()
     }
 
     fn agent(&mut self, id: &str) -> Option<&mut Subagent> {
-        let is = |i: &Item| matches!(i, Item::Agent(a) if a.id == id);
-        let mut ix = self.find(id)?;
-        if !is(&self.items[ix]) {
-            ix = self.items.iter().rposition(is)?;
-        }
+        let ix = self.find(id, true)?;
         match &mut self.items[ix] {
             Item::Agent(a) => Some(a),
             _ => None,
@@ -757,11 +758,7 @@ impl Transcript {
     }
 
     fn tool(&mut self, id: &str) -> Option<&mut Item> {
-        let is = |i: &Item| matches!(i, Item::Tool { id: t, .. } if t == id);
-        let mut ix = self.find(id)?;
-        if !is(&self.items[ix]) {
-            ix = self.items.iter().rposition(is)?;
-        }
+        let ix = self.find(id, false)?;
         self.items.get_mut(ix)
     }
 
