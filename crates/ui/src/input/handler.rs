@@ -52,6 +52,9 @@ impl EntityInputHandler for TextInput {
         _: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<String> {
+        if self.masked {
+            return None;
+        }
         let range = self.range_from_utf16(&range);
         actual.replace(self.range_to_utf16(&range));
         Some(self.content[range].to_string())

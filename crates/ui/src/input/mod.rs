@@ -145,6 +145,7 @@ pub struct TextInput {
     focus: FocusHandle,
     content: String,
     placeholder: SharedString,
+    masked: bool,
     multiline: bool,
     selected: Range<usize>,
     reversed: bool,
@@ -179,6 +180,12 @@ pub struct TextInput {
 impl EventEmitter<InputEvent> for TextInput {}
 
 impl TextInput {
+    pub fn secret(cx: &mut Context<Self>) -> Self {
+        let mut input = Self::new("Enter secret", false, cx);
+        input.masked = true;
+        input
+    }
+
     pub fn new(
         placeholder: impl Into<SharedString>,
         multiline: bool,
@@ -188,6 +195,7 @@ impl TextInput {
             focus: cx.focus_handle(),
             content: String::new(),
             placeholder: placeholder.into(),
+            masked: false,
             multiline,
             selected: 0..0,
             reversed: false,
@@ -412,7 +420,7 @@ impl TextInput {
                 let ix = line
                     .closest_index_for_position(local, self.line_height)
                     .unwrap_or_else(|i| i);
-                return start + ix.min(line.len());
+                return self.content.floor_char_boundary(start + ix.min(line.len()));
             }
             y += height;
         }
@@ -474,7 +482,12 @@ impl TextInput {
             .filter(|(m, _)| range.start <= m.start && m.end <= range.end)
             .map(|(_, n)| n)
             .collect();
-        let text = if self.multiline {
+        let text = if self.masked {
+            let Some(value) = secret_line(text) else {
+                return;
+            };
+            value.to_owned()
+        } else if self.multiline {
             text.replace("\r\n", "\n")
         } else {
             text.replace(['\r', '\n'], " ")
@@ -506,6 +519,9 @@ impl TextInput {
     /// Saves the text before an edit, unless the edit carries on the run of keystrokes before it.
     /// A word typed after a space starts a new step, as editors do.
     fn remember(&mut self, burst: Option<Burst>, fresh: bool) {
+        if self.masked {
+            return;
+        }
         if fresh || burst.is_none() || burst != self.burst {
             self.undo
                 .push((self.content.clone(), self.selected.clone()));
@@ -732,6 +748,9 @@ impl TextInput {
 
     /// The box's own selection, or else text selected in a transcript above it.
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
+        if self.masked {
+            return;
+        }
         let text = if self.selected.is_empty() {
             crate::markdown::select::selected_text()
         } else {
@@ -743,6 +762,9 @@ impl TextInput {
     }
 
     fn cut(&mut self, _: &Cut, _: &mut Window, cx: &mut Context<Self>) {
+        if self.masked {
+            return;
+        }
         if !self.selected.is_empty() {
             let text = self.content[self.selected.clone()].to_string();
             crate::clipboard::write(cx, ClipboardItem::new_string(text));
@@ -1063,6 +1085,11 @@ pub fn chip_spans(text: &str, words: &HashSet<String>, end: bool) -> Vec<Range<u
     out
 }
 
+fn secret_line(text: &str) -> Option<&str> {
+    let value = text.trim_matches(['\r', '\n']);
+    (!value.contains(['\r', '\n'])).then_some(value)
+}
+
 fn word_start(text: &str, offset: usize) -> usize {
     let before = &text[..offset];
     let trimmed = before.trim_end();
@@ -1158,6 +1185,12 @@ impl Render for TextInput {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pasted_secret_preserves_spaces_and_rejects_multiple_lines() {
+        assert_eq!(secret_line("\r\n key \r\n"), Some(" key "));
+        assert_eq!(secret_line("one\ntwo"), None);
+    }
 
     #[test]
     fn a_skill_is_a_chip_once_a_space_follows_it() {

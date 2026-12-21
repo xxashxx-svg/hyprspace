@@ -216,6 +216,11 @@ The Codex rows follow its own presets. Codex has no plan mode, so Plan reads and
   with `Command::Delegated`. `delegate` starts a child thread (`Thread.parent`) with the parent's
   folder and permission, and answers with the child's last reply when it finishes. Stopping the
   parent stops its children. Children get no tools, so delegation is one level deep.
+- **`request_secret` stays on the desktop running the agent.** It uses the same listener, but
+  answers through a local channel that cannot be serialized. Never route the value through an
+  approval, draft or tool result. Only the temporary file path goes to the CLI. The agent can
+  read or disclose the contents, so the card says so. A late answer must never create a file
+  for another run, even in the same session.
 - **`schedule` makes an automation tied to its thread.** The agent writes the time in words; the
   UI reads it on the user's clock (`root/automations.rs`) and answers with what it came to, so the
   agent can tell the user. Each run posts the task into that thread as a message, queued behind a

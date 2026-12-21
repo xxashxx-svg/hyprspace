@@ -6,6 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+tempfile.workspace = true
 chrono.workspace = true
 hyprspace-proto.workspace = true
 hyprspace-harness.workspace = true
@@ -47,6 +48,3 @@ hyprspace-far.workspace = true
 [target.'cfg(windows)'.dependencies]
 # read the machine and user PATH back from the registry (env.rs)
 winreg = "0.55"
-
-[dev-dependencies]
-tempfile.workspace = true

@@ -14,6 +14,9 @@ impl TranscriptView {
             .unwrap_or(0);
         let run = &items[from..];
         let said = match status {
+            Status::Waiting if self.secret.is_some() => {
+                Some("Enter a secret on the computer running this thread.".into())
+            }
             Status::Waiting => items.iter().find_map(|i| match i {
                 Item::Approval {
                     tool,

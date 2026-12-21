@@ -506,6 +506,16 @@ fn call_right(
     };
     let result = match done {
         None => None,
+        Some((ok, _)) if tool::secret(t) => Some(
+            div()
+                .text_color(colors::text2())
+                .child(if *ok {
+                    "Saved for this run"
+                } else {
+                    "Not shared"
+                })
+                .into_any_element(),
+        ),
         Some((false, _)) => Some(
             div()
                 .flex()

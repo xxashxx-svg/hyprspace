@@ -28,6 +28,7 @@ mod requests;
 mod resources;
 mod running;
 mod search;
+mod secret;
 mod servers;
 pub mod sessions;
 mod shelf;
@@ -291,7 +292,7 @@ async fn serve(
     let state_dir = store.dir().to_path_buf();
     let searching = Arc::new(std::sync::atomic::AtomicU64::new(0));
     let requests = Requests::new(store, tx.clone());
-    let delegates = delegate::Delegates::default();
+    let delegates = delegate::Delegates::new(&state_dir);
     let mut structured: HashMap<SessionId, Live> = HashMap::new();
     let sampler = Arc::new(Mutex::new(resources::Sampler::new()));
     let mut held = None;
@@ -304,10 +305,12 @@ async fn serve(
             },
         };
         let Some(cmd) = next else {
+            delegates.shutdown();
             save_last(&mut rx, &requests);
             return;
         };
         let Some(cmd) = cmd else {
+            delegates.shutdown();
             return;
         };
         let Some(cmd) = peers.route(cmd) else {
@@ -324,6 +327,7 @@ async fn serve(
                 providers::concrete(&mut launch);
                 // the old session's CLI dies with it, before the new one starts
                 structured.remove(&id);
+                delegates.close(id);
                 let mcp = delegate.then(|| delegates.mcp(id, &tx)).flatten();
                 let agent = launch.agent;
                 let journal = journal.map(|name| {
@@ -333,7 +337,11 @@ async fn serve(
                 });
                 let events = tx.clone();
                 let record = journal.clone();
+                let requests = delegates.clone();
                 let say: Say = Arc::new(move |event| {
+                    if matches!(event, RunEvent::Finished { .. } | RunEvent::Failed { .. }) {
+                        requests.finish(id);
+                    }
                     if let Some(j) = record.as_ref().filter(|_| {
                         !matches!(
                             event,
@@ -622,6 +630,7 @@ async fn serve(
                 }
             }
             Command::Close { id } => {
+                delegates.close(id);
                 // dropping the session kills its CLI
                 structured.remove(&id);
                 terminals.close(id);

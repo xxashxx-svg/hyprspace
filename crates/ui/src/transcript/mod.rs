@@ -25,6 +25,7 @@ mod render;
 mod replying;
 mod ring;
 mod rows;
+mod secret;
 mod steps;
 mod subagent;
 mod tool;
@@ -117,6 +118,7 @@ pub struct TranscriptView {
     client: Client,
     launch: Launch,
     journal: String,
+    secret: Option<secret::Card>,
     delegate: bool,
     model: Transcript,
     /// A session is open in the engine.
@@ -331,6 +333,7 @@ impl TranscriptView {
             client,
             launch,
             journal: thread.journal(),
+            secret: None,
             delegate: thread.parent.is_none(),
             model: Transcript::default(),
             open: false,
@@ -1728,9 +1731,14 @@ impl TranscriptView {
         });
         if !self.model.running() {
             self.stopping = false;
+            self.secret = None;
         }
         self.remeasure = true;
-        let status = self.model.status();
+        let status = if self.secret.is_some() {
+            Status::Waiting
+        } else {
+            self.model.status()
+        };
         if status != self.status {
             self.status = status;
             cx.emit(TranscriptEvent::Status(status));
@@ -1918,7 +1926,10 @@ const TYPING: Duration = Duration::from_millis(1500);
 
 impl Focusable for TranscriptView {
     fn focus_handle(&self, cx: &gpui::App) -> gpui::FocusHandle {
-        self.input.focus_handle(cx)
+        self.secret
+            .as_ref()
+            .map_or(&self.input, |card| &card.input)
+            .focus_handle(cx)
     }
 }
 

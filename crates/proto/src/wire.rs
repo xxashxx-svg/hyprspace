@@ -258,9 +258,26 @@ pub enum Command {
     },
 }
 
+/// Local only. Dropping the card also releases the waiting tool.
+#[derive(Debug, Clone)]
+pub struct SecretReply(pub std::sync::Arc<std::sync::mpsc::Sender<Option<String>>>);
+
+impl PartialEq for SecretReply {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Event {
+    #[serde(skip)]
+    Secret {
+        parent: SessionId,
+        label: String,
+        reason: String,
+        reply: SecretReply,
+    },
     Run {
         id: SessionId,
         event: RunEvent,

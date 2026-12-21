@@ -2044,6 +2044,15 @@ fn composer(
     window: &mut Window,
     cx: &mut Context<TranscriptView>,
 ) -> AnyElement {
+    if let Some(card) = &v.secret {
+        return centered(
+            column()
+                .pb(px(12.))
+                .children(super::approval::dock(v, cx))
+                .child(card.render(cx)),
+        )
+        .into_any_element();
+    }
     let running = v.model.running();
     let agent = v.launch.agent;
     let focused = v.input.focus_handle(cx).is_focused(window);

@@ -738,6 +738,18 @@ impl Root {
                     cx.notify();
                 }
             }
+            Event::Secret {
+                parent,
+                label,
+                reason,
+                reply,
+            } => {
+                if let Some(View::Structured(v)) = self.view_of(parent) {
+                    v.update(cx, |v, cx| {
+                        v.request_secret(label, reason, reply, window, cx)
+                    });
+                }
+            }
             Event::Delegate {
                 request,
                 parent,

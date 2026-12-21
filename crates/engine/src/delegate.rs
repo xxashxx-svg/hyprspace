@@ -18,6 +18,8 @@ struct Inner {
     tokens: HashMap<String, SessionId>,
     waiting: HashMap<u64, mpsc::Sender<(bool, String)>>,
     next: u64,
+    dir: std::path::PathBuf,
+    secrets: HashMap<SessionId, Arc<Mutex<Vec<tempfile::TempPath>>>>,
 }
 
 impl Delegates {
@@ -36,6 +38,29 @@ impl Delegates {
             command,
             args: vec!["mcp".into(), port.to_string(), token],
         })
+    }
+
+    pub fn new(dir: &std::path::Path) -> Self {
+        crate::secret::cleanup(dir);
+        Self(Arc::new(Mutex::new(Inner {
+            dir: dir.to_owned(),
+            ..Inner::default()
+        })))
+    }
+
+    pub fn shutdown(&self) {
+        let mut inner = self.lock();
+        inner.tokens.clear();
+        inner.secrets.clear();
+    }
+
+    pub fn finish(&self, id: SessionId) {
+        self.lock().secrets.remove(&id);
+    }
+
+    pub fn close(&self, id: SessionId) {
+        self.lock().tokens.retain(|_, session| *session != id);
+        self.finish(id);
     }
 
     pub fn answer(&self, request: u64, ok: bool, text: String) {
@@ -61,6 +86,61 @@ impl Delegates {
         Some(port)
     }
 
+    fn secret(
+        &self,
+        parent: SessionId,
+        v: &Value,
+        events: &UnboundedSender<Event>,
+        socket: &TcpStream,
+    ) -> Result<std::path::PathBuf, &'static str> {
+        let (dir, run) = {
+            let mut inner = self.lock();
+            if inner.tokens.get(v["token"].as_str().unwrap_or_default()) != Some(&parent) {
+                return Err("Session closed.");
+            }
+            let run = Arc::downgrade(inner.secrets.entry(parent).or_default());
+            (inner.dir.clone(), run)
+        };
+        let field = |key: &str, max| {
+            v[key]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty() && s.len() <= max && !s.chars().any(char::is_control))
+                .map(str::to_owned)
+                .ok_or("Give a short label and reason.")
+        };
+        let (tx, rx) = mpsc::channel();
+        events
+            .unbounded_send(Event::Secret {
+                parent,
+                label: field("label", 80)?,
+                reason: field("reason", 240)?,
+                reply: hyprspace_proto::wire::SecretReply(Arc::new(tx)),
+            })
+            .map_err(|_| "HyprSpace closed.")?;
+        let value = rx
+            .recv()
+            .map_err(|_| "Secret request declined.")?
+            .ok_or("Another secret request is open. Retry after it finishes.")?;
+        // A cancelled CLI must not leave a credential behind.
+        socket.set_nonblocking(true).map_err(|_| "Disconnected.")?;
+        let connected =
+            matches!(socket.peek(&mut [0]), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock);
+        socket.set_nonblocking(false).map_err(|_| "Disconnected.")?;
+        if !connected || value.is_empty() {
+            return Err("Secret request cancelled.");
+        }
+        let files = run.upgrade().ok_or("Run ended.")?;
+        let file = crate::secret::save(&dir, &value)
+            .map_err(|_| "Could not write the temporary secret.")?;
+        let path = file.path().to_owned();
+        files
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(file.into_temp_path());
+        Ok(path)
+    }
+
     fn serve(&self, mut s: TcpStream, events: &UnboundedSender<Event>) {
         let Some(body) = crate::hooks::read_request(&mut s) else {
             return;
@@ -72,38 +152,53 @@ impl Delegates {
             .tokens
             .get(v["token"].as_str().unwrap_or_default())
             .copied();
-        let made = parent.map(|parent| match v["tool"].as_str() {
-            Some("schedule") => scheduled(&v).map(|ask| Event::Schedule {
-                request: 0,
-                parent,
-                ask,
-            }),
-            _ => ask(&v).map(|ask| Event::Delegate {
-                request: 0,
-                parent,
-                ask,
-            }),
-        });
-        let (ok, text) = match made {
-            None => (false, "This session can't hand out tasks.".into()),
-            Some(Err(why)) => (false, why),
-            Some(Ok(mut event)) => {
-                let (tx, rx) = mpsc::channel();
-                let request = {
-                    let mut inner = self.lock();
-                    inner.next += 1;
-                    let request = inner.next;
-                    inner.waiting.insert(request, tx);
-                    request
-                };
-                if let Event::Delegate { request: r, .. } | Event::Schedule { request: r, .. } =
-                    &mut event
-                {
-                    *r = request;
+        let (ok, text) = if let Some(parent) = parent
+            && v["tool"] == "request_secret"
+        {
+            match self.secret(parent, &v, events, &s) {
+                Ok(path) => (
+                    true,
+                    format!(
+                        "Secret saved for this run. Read it inside your command from {}. Never print it. Delete it after use.",
+                        path.display()
+                    ),
+                ),
+                Err(message) => (false, message.into()),
+            }
+        } else {
+            let made = parent.map(|parent| match v["tool"].as_str() {
+                Some("schedule") => scheduled(&v).map(|ask| Event::Schedule {
+                    request: 0,
+                    parent,
+                    ask,
+                }),
+                _ => ask(&v).map(|ask| Event::Delegate {
+                    request: 0,
+                    parent,
+                    ask,
+                }),
+            });
+            match made {
+                None => (false, "This session can't hand out tasks.".into()),
+                Some(Err(why)) => (false, why),
+                Some(Ok(mut event)) => {
+                    let (tx, rx) = mpsc::channel();
+                    let request = {
+                        let mut inner = self.lock();
+                        inner.next += 1;
+                        let request = inner.next;
+                        inner.waiting.insert(request, tx);
+                        request
+                    };
+                    if let Event::Delegate { request: r, .. } | Event::Schedule { request: r, .. } =
+                        &mut event
+                    {
+                        *r = request;
+                    }
+                    let _ = events.unbounded_send(event);
+                    rx.recv()
+                        .unwrap_or((false, "HyprSpace closed before the task finished.".into()))
                 }
-                let _ = events.unbounded_send(event);
-                rx.recv()
-                    .unwrap_or((false, "HyprSpace closed before the task finished.".into()))
             }
         };
         let body = json!({ "ok": ok, "text": text }).to_string();
@@ -170,6 +265,17 @@ const TOOL: &str = "Hand a task to another coding agent and wait for its final r
 
 fn tools() -> Value {
     json!({ "tools": [{
+        "name": "request_secret",
+        "description": "When you need a password, API key, token or PIN from the user, use this instead of asking in chat. Returns a temporary file path for this run. Read the file inside a command, never echo or log the value, and delete the file after use. Never put secrets in arguments. Respect a decline.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "label": {"type":"string","maxLength":80,"description":"Credential name only"},
+                "reason": {"type":"string","maxLength":240,"description":"Where and why it will be used"}
+            },
+            "required":["label","reason"]
+        }
+    }, {
         "name": "delegate",
         "description": TOOL,
         "inputSchema": {
@@ -297,6 +403,65 @@ mod tests {
     use futures::StreamExt;
 
     use super::*;
+
+    #[test]
+    fn secret_returns_only_a_path_and_expires_with_its_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let (tx, mut rx) = futures::channel::mpsc::unbounded();
+        let d = Delegates::new(dir.path());
+        let id = SessionId(9);
+        let mcp = d.mcp(id, &tx).unwrap();
+        let port = mcp.args[1].parse().unwrap();
+        let body = json!({"token":mcp.args[2],"tool":"request_secret","label":"Demo key","reason":"Test the service"}).to_string();
+        let request = || {
+            let body = body.clone();
+            std::thread::spawn(move || call(port, &body))
+        };
+        let waiting = request();
+        let Some(event) = futures::executor::block_on(rx.next()) else {
+            panic!()
+        };
+        assert!(serde_json::to_string(&event).is_err());
+        let Event::Secret { reply, parent, .. } = event else {
+            panic!()
+        };
+        assert_eq!(parent, id);
+        reply.0.send(Some("only-in-the-file".into())).unwrap();
+        let (ok, result) = waiting.join().unwrap();
+        assert!(ok && !result.contains("only-in-the-file"));
+        let path = std::fs::read_dir(dir.path())
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        assert!(result.contains(&*path.to_string_lossy()));
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            std::fs::OpenOptions::new()
+                .read(true)
+                .share_mode(1)
+                .open(&path)
+                .unwrap();
+        }
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "only-in-the-file");
+        d.finish(id);
+        assert!(!path.exists());
+
+        let waiting = request();
+        drop(futures::executor::block_on(rx.next()));
+        assert!(!waiting.join().unwrap().0);
+
+        let waiting = request();
+        let Some(Event::Secret { reply, .. }) = futures::executor::block_on(rx.next()) else {
+            panic!()
+        };
+        d.finish(id);
+        reply.0.send(Some("too late".into())).unwrap();
+        assert!(!waiting.join().unwrap().0);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
 
     #[test]
     fn a_call_waits_for_the_ui_and_gets_its_answer() {

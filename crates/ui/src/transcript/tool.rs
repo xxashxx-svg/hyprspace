@@ -11,6 +11,10 @@ use super::TranscriptView;
 use crate::zoom::px;
 use crate::{clip, colors};
 
+pub(super) fn secret(t: &Tool) -> bool {
+    matches!(t, Tool::Mcp { server, tool, .. } if server == "hyprspace" && tool == "request_secret")
+}
+
 /// One line saying what a tool does or did.
 pub fn label(tool: &Tool) -> String {
     match tool {
@@ -34,6 +38,13 @@ pub fn label(tool: &Tool) -> String {
             None => format!("Search for {pattern}"),
         },
         Tool::Web { target } => format!("Look up {target}"),
+        Tool::Mcp { input, .. } if secret(tool) => {
+            let args = serde_json::from_str::<serde_json::Value>(input).unwrap_or_default();
+            match args["label"].as_str() {
+                Some(label) => format!("Asked for a secret \u{b7} {}", first_line(label)),
+                None => "Asked for a secret".into(),
+            }
+        }
         Tool::Mcp { server, tool, .. } => format!("{server}: {tool}"),
         Tool::Agent { description, .. } if !description.is_empty() => description.clone(),
         Tool::Agent { .. } => "Subagent".into(),
