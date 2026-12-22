@@ -4,6 +4,10 @@ Release notes for HyprSpace. Written **at ship time** — when you ask to ship, 
 changed since the last release and writes a few user-facing bullets; `deploy.ps1` records them here
 and uses them as the release notes + the in-app "What's new" notification. No per-task bookkeeping.
 
+## 0.24.60 — 2026-12-22
+
+- Redesigned the secret entry card. You can now reveal or hide your secret using the eye icon. Secrets automatically hide when you switch away.
+
 ## 0.24.59 — 2026-12-21
 
 - Claude and Codex can now request secrets through a private, masked input field. Temporary secret files are automatically deleted when the run ends.
