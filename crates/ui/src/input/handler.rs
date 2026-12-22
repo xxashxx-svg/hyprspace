@@ -52,7 +52,7 @@ impl EntityInputHandler for TextInput {
         _: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<String> {
-        if self.masked {
+        if self.is_secret {
             return None;
         }
         let range = self.range_from_utf16(&range);

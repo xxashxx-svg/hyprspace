@@ -37,7 +37,7 @@ fn shape(
 ) -> Vec<(usize, WrappedLine)> {
     let (text, color): (SharedString, _) = if input.content.is_empty() {
         (input.placeholder.clone(), colors::text2())
-    } else if input.masked {
+    } else if input.is_secret && !input.secret_visible {
         // Layout and selections share byte offsets, including for pasted Unicode.
         ("*".repeat(input.content.len()).into(), style.color)
     } else {

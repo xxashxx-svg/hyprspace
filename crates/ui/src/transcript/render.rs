@@ -2049,7 +2049,7 @@ fn composer(
             column()
                 .pb(px(12.))
                 .children(super::approval::dock(v, cx))
-                .child(card.render(cx)),
+                .child(card.render(v.agent(), window, cx)),
         )
         .into_any_element();
     }

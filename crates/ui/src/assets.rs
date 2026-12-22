@@ -16,6 +16,8 @@ macro_rules! files {
 
 const FILES: &[(&str, &[u8])] = files!(
     "icons/search.svg",
+    "icons/eye.svg",
+    "icons/eye-off.svg",
     "icons/autoscroll.svg",
     "icons/pin.svg",
     "icons/plug.svg",

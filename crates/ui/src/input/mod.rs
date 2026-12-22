@@ -145,7 +145,8 @@ pub struct TextInput {
     focus: FocusHandle,
     content: String,
     placeholder: SharedString,
-    masked: bool,
+    is_secret: bool,
+    secret_visible: bool,
     multiline: bool,
     selected: Range<usize>,
     reversed: bool,
@@ -181,9 +182,18 @@ impl EventEmitter<InputEvent> for TextInput {}
 
 impl TextInput {
     pub fn secret(cx: &mut Context<Self>) -> Self {
-        let mut input = Self::new("Enter secret", false, cx);
-        input.masked = true;
+        let mut input = Self::new("Type or paste a single line", false, cx);
+        input.is_secret = true;
         input
+    }
+
+    pub fn secret_visible(&self) -> bool {
+        self.secret_visible
+    }
+
+    pub fn show_secret(&mut self, visible: bool, cx: &mut Context<Self>) {
+        self.secret_visible = visible;
+        cx.notify();
     }
 
     pub fn new(
@@ -195,7 +205,8 @@ impl TextInput {
             focus: cx.focus_handle(),
             content: String::new(),
             placeholder: placeholder.into(),
-            masked: false,
+            is_secret: false,
+            secret_visible: false,
             multiline,
             selected: 0..0,
             reversed: false,
@@ -482,7 +493,7 @@ impl TextInput {
             .filter(|(m, _)| range.start <= m.start && m.end <= range.end)
             .map(|(_, n)| n)
             .collect();
-        let text = if self.masked {
+        let text = if self.is_secret {
             let Some(value) = secret_line(text) else {
                 return;
             };
@@ -519,7 +530,7 @@ impl TextInput {
     /// Saves the text before an edit, unless the edit carries on the run of keystrokes before it.
     /// A word typed after a space starts a new step, as editors do.
     fn remember(&mut self, burst: Option<Burst>, fresh: bool) {
-        if self.masked {
+        if self.is_secret {
             return;
         }
         if fresh || burst.is_none() || burst != self.burst {
@@ -748,7 +759,7 @@ impl TextInput {
 
     /// The box's own selection, or else text selected in a transcript above it.
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
-        if self.masked {
+        if self.is_secret {
             return;
         }
         let text = if self.selected.is_empty() {
@@ -762,7 +773,7 @@ impl TextInput {
     }
 
     fn cut(&mut self, _: &Cut, _: &mut Window, cx: &mut Context<Self>) {
-        if self.masked {
+        if self.is_secret {
             return;
         }
         if !self.selected.is_empty() {
